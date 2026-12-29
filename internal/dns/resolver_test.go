@@ -151,8 +151,8 @@ func TestClientFollowsCNAMEAndRecordsMinTTL(t *testing.T) {
 
 func TestClientCandidatesUseSearchDomains(t *testing.T) {
 	c := &Client{Search: []string{"example.internal", "corp.example"}, Ndots: 1}
-	got := c.candidates("grandcentral")
-	want := []string{"grandcentral.example.internal", "grandcentral.corp.example", "grandcentral"}
+	got := c.candidates("intranet")
+	want := []string{"intranet.example.internal", "intranet.corp.example", "intranet"}
 	if len(got) != len(want) {
 		t.Fatalf("candidates=%v want %v", got, want)
 	}
@@ -164,7 +164,7 @@ func TestClientCandidatesUseSearchDomains(t *testing.T) {
 	if got := c.candidates("app.example.net"); len(got) != 1 || got[0] != "app.example.net" {
 		t.Fatalf("FQDN should not use search: %v", got)
 	}
-	if got := c.candidates("grandcentral."); len(got) != 1 || got[0] != "grandcentral" {
+	if got := c.candidates("intranet."); len(got) != 1 || got[0] != "intranet" {
 		t.Fatalf("absolute name should not use search: %v", got)
 	}
 }
@@ -179,7 +179,7 @@ func TestClientUsesSearchDomainForSingleLabel(t *testing.T) {
 		resp := new(mdns.Msg)
 		resp.SetReply(r)
 		q := r.Question[0]
-		if q.Name == "grandcentral.example.internal." && q.Qtype == mdns.TypeA {
+		if q.Name == "intranet.example.internal." && q.Qtype == mdns.TypeA {
 			resp.Answer = append(resp.Answer, &mdns.A{Hdr: mdns.RR_Header{Name: q.Name, Rrtype: mdns.TypeA, Class: mdns.ClassINET, Ttl: 120}, A: net.ParseIP("192.0.2.99")})
 		} else {
 			resp.Rcode = mdns.RcodeNameError
@@ -192,7 +192,7 @@ func TestClientUsesSearchDomainForSingleLabel(t *testing.T) {
 	c := &Client{Servers: []string{addr}, Timeout: 2 * time.Second, Search: []string{"example.internal"}, Ndots: 1}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	res, err := c.Query(ctx, "grandcentral", mdns.TypeA)
+	res, err := c.Query(ctx, "intranet", mdns.TypeA)
 	if err != nil {
 		t.Fatal(err)
 	}
