@@ -1,0 +1,166 @@
+# Deployment
+
+ai-hek runs as a system-level systemd service and enforces policy for one
+workload unit running in a user or system systemd slice. It is designed for a
+Linux host with cgroup v2, nftables (with `socket cgroupv2` and conntrack label
+support), systemd, and either native nftables or firewalld using its nftables
+backend. Rootless Podman with Pasta works when conmon, Pasta and the container
+live in the anchored slice.
+
+## 1. Install files
+
+```sh
+useradd --system --no-create-home --shell /usr/sbin/nologin ai-hek
+install -d -o root -g ai-hek -m 0750 /etc/ai-hek
+install -m 0755 ai-hek-linux-amd64 /usr/local/bin/ai-hek
+install -m 0644 examples/config.yaml /etc/ai-hek/config.yaml
+ai-hek generate-token > /etc/ai-hek/token
+chown root:ai-hek /etc/ai-hek/token
+chmod 0640 /etc/ai-hek/token
+install -m 0644 systemd/ai-hek.service /etc/systemd/system/ai-hek.service
+```
+
+Edit `/etc/ai-hek/config.yaml` for your host. Do not commit the real token,
+hostnames or unit names. `ai-hek check-config --config /etc/ai-hek/config.yaml`
+validates the file without touching the firewall.
+
+Verify and start:
+
+```sh
+systemd-analyze verify systemd/ai-hek.service
+systemctl daemon-reload
+systemctl enable --now ai-hek.service
+systemctl status ai-hek.service
+ai-hek doctor --config /etc/ai-hek/config.yaml
+curl -fsS http://127.0.0.1:8080/readyz
+```
+
+`GET /healthz` is liveness. `GET /readyz` is 200 only when the anchored slice
+exists, the configured unit cgroup is inside it, `inet ai_hek` reads back from
+the kernel, and the last apply succeeded. Client commands (`ai-hek status`,
+`unlock`, `lock`, `lockdown`, `internet ...`) talk to the running API using
+`AI_HEK_URL` (default derived from `server.listen`) and `AI_HEK_TOKEN` or
+`auth.token_file`. They never edit firewall state directly.
+
+## 2. Anchor the workload cgroup
+
+nftables `socket cgroupv2` rules resolve the cgroup path to a numeric cgroup ID
+at rule load time and do not follow a recreated cgroup. The workload therefore
+must live in a slice that stays alive across workload restarts.
+
+The shipped user units are generic examples:
+
+- `examples/systemd/ai-hek-workload-anchor.service` stays active in
+  `ai-hek-workload.slice` and keeps the slice cgroup present.
+- `examples/systemd/workload.service.d/10-ai-hek.conf` moves the workload unit
+  into `ai-hek-workload.slice`, binds it to the anchor, and blocks startup until
+  `ai-hek wait-ready` sees the baseline table installed.
+
+For a user-scope workload:
+
+```sh
+install -d -m 0755 ~/.config/systemd/user/ai-hek-workload-anchor.service.d ~/.config/systemd/user/workload.service.d
+install -m 0644 examples/systemd/ai-hek-workload-anchor.service ~/.config/systemd/user/
+install -m 0644 examples/systemd/workload.service.d/10-ai-hek.conf ~/.config/systemd/user/workload.service.d/
+systemctl --user daemon-reload
+systemctl --user enable --now ai-hek-workload-anchor.service
+```
+
+Rename `workload.service` in the drop-in to the real unit. For a Quadlet
+container, place the drop-in under `~/.config/systemd/user/<unit>.service.d/`
+and verify that systemd actually loads it with `systemctl --user cat <unit>` and
+`systemctl --user show <unit> -p Slice,ControlGroup`. Dashed slice names are
+nested by systemd (for example `ai-hek-workload.slice` may appear as
+`…/ai.slice/ai-hek.slice/ai-hek-workload.slice`); ai-hek discovers the real
+cgroup directory and uses that path and level in its rule.
+
+`ai-hek doctor` lists the anchor cgroup, whether the unit cgroup is inside it,
+and any visible Pasta/conmon processes.
+
+### Startup order and cutover
+
+At boot the order that matters is:
+
+1. Host firewall (firewalld or native nftables).
+2. The user manager and the anchor unit (so the slice cgroup exists).
+3. `ai-hek.service` applies the baseline and writes `/run/ai-hek/ready`.
+4. The workload unit's `ExecStartPre=/usr/local/bin/ai-hek wait-ready` returns
+   and the workload starts inside the anchored slice.
+5. The workload's containers, conmon and Pasta inherit that slice.
+
+Moving a running workload into the anchored slice takes effect when that unit
+is restarted. The baseline table can be installed before the unit moves:
+ai-hek matches the anchor slice, not the unit, so when the unit starts inside
+the slice it is filtered immediately and there is no unfiltered window. Do not
+move a unit while `ai-hek.service` is stopped; `wait-ready` prevents the unit
+from starting without the baseline if it uses the shipped drop-in.
+
+`ai-hek` never restarts or modifies the workload unit itself.
+
+## 3. Firewalld coexistence
+
+When firewalld is active and using its nftables backend, ai-hek still enforces
+only in its own table:
+
+- `inet firewalld` belongs to firewalld. ai-hek never reloads firewalld, never
+  edits its zones, policies or runtime/permanent config, and never calls
+  `firewall-cmd` to add or remove ai-hek rules.
+- `inet ai_hek` belongs to ai-hek. Firewalld's nftables backend does not touch
+  custom tables on `firewall-cmd --reload` or service restart. ai-hek's chains
+  run at `filter - 10`, just before firewalld's chains at `filter + 10`.
+- Accepting a packet in ai-hek does not bypass firewalld: the packet still
+  traverses firewalld's chains. A drop in firewalld wins. ai-hek can narrow
+  host policy, never widen it. If firewalld blocks a destination, unlocking a
+  target will not make it reachable.
+- ai-hek never uses `notrack`, packet marks or conntrack marks. It uses
+  conntrack label bit 127 for workload flow gating.
+- `examples/firewalld-setup.sh` is a read-only check for a firewalld host. It
+  makes no changes.
+- `firewall-cmd --complete-reload` can discard conntrack state and break
+  existing connections. That fails closed and is outside normal operation. Do
+  not run it just to apply ai-hek policy.
+
+Do not enable a competing `nftables.service` alongside firewalld. With native
+nftables, keep the host's own table separate from `ai_hek` and never use
+`flush ruleset`; see `examples/nftables.conf`.
+
+If the table ever disappears (manual deletion, third-party tool), `ai-hek`
+detects the missing table on its health check, marks itself not ready and
+reinstalls it. It cannot prevent a root user from deleting it.
+
+## 4. API exposure
+
+The default listener is `127.0.0.1:8080`. Management clients and Home Assistant
+should reach it over a private network or through a reverse proxy that
+terminates HTTPS. Set `server.management_ports` to include the API port and,
+when a reverse proxy forwards API traffic, the proxy's local TCP port. Those
+ports on local host addresses are hard-dropped for the workload before any
+grant or DNS rule, so an unlocked target can never expose the API.
+
+The API uses Bearer tokens for automation and HttpOnly session cookies for the
+web UI. Session cookies are marked `Secure` when the request is TLS or carries
+`X-Forwarded-Proto: https`. Set `server.listen` to localhost when using a local
+proxy.
+
+## 5. Upgrade, stop, uninstall
+
+- **Upgrade:** verify the downloaded release with `SHA256SUMS`, replace
+  `/usr/local/bin/ai-hek`, then `systemctl restart ai-hek`. The old table stays
+  in the kernel while ai-hek restarts; the new start atomically replaces it
+  with baseline restrictions, no grants, and internet reset to the configured
+  default. Temporary grants are never restored.
+- **Clean stop:** ai-hek atomically replaces the table with baseline-only,
+  internet-off state and removes `/run/ai-hek/ready`. Existing grants are
+  cleared. The kernel table remains, so protected networks and target
+  reservations survive the daemon being stopped.
+- **Crash:** the last applied table remains; grant elements expire via kernel
+  timeouts. Generic internet permission expires before DNS-backed reserved
+  entries do, so a dead daemon fails closed when DNS-backed targets or
+  protected names exist.
+- **Uninstall:** stop and disable the service first, remove the unit and
+  drop-ins, then remove only the ai-hek table as root: `nft delete table inet
+  ai_hek`. Never flush the full ruleset.
+- **Token rotation:** replace `/etc/ai-hek/token` (or `AI_HEK_TOKEN`), restart
+  the service; all web sessions become invalid because sessions live in memory.
+
+Release downloads never install or restart anything by themselves.

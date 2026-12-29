@@ -1,0 +1,46 @@
+[Unit]
+Description=ai-hek network access controller
+Documentation=https://github.com/pdostal/ai-hek
+After=network-online.target firewalld.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ai-hek
+Group=ai-hek
+ExecStart=/usr/local/bin/ai-hek serve --config /etc/ai-hek/config.yaml
+EnvironmentFile=-/etc/ai-hek/environment
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=15s
+KillSignal=SIGTERM
+
+RuntimeDirectory=ai-hek
+RuntimeDirectoryMode=0755
+ReadWritePaths=/run/ai-hek
+
+# Only CAP_NET_ADMIN is needed for nftables. The binary never invokes a shell.
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN
+NoNewPrivileges=yes
+
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,126 @@
+# Example Home Assistant YAML for ai-hek.
+# Add the bearer credential to secrets.yaml (never commit it):
+#
+#   ai_hek_auth: "Bearer REPLACE_WITH_YOUR_AI_HEK_TOKEN"
+#
+# Replace the URL and target id ("app") as needed. The API is versioned under
+# /api/v1 so a future custom integration can use the same endpoints.
+
+rest_command:
+  ai_hek_unlock_app:
+    url: "http://ai-hek.local:8080/api/v1/targets/app/unlock"
+    method: POST
+    headers:
+      Authorization: !secret ai_hek_auth
+      Content-Type: "application/json"
+    content_type: "application/json"
+    payload: '{"duration": "{{ duration | default(''1h'') }}"}'
+  ai_hek_lock_app:
+    url: "http://ai-hek.local:8080/api/v1/targets/app/lock"
+    method: POST
+    headers:
+      Authorization: !secret ai_hek_auth
+      Content-Type: "application/json"
+    content_type: "application/json"
+    payload: '{}'
+  ai_hek_lockdown:
+    url: "http://ai-hek.local:8080/api/v1/lockdown"
+    method: POST
+    headers:
+      Authorization: !secret ai_hek_auth
+      Content-Type: "application/json"
+    content_type: "application/json"
+    payload: '{}'
+  ai_hek_internet_enable:
+    url: "http://ai-hek.local:8080/api/v1/internet"
+    method: PUT
+    headers:
+      Authorization: !secret ai_hek_auth
+      Content-Type: "application/json"
+    content_type: "application/json"
+    payload: '{"enabled": true}'
+  ai_hek_internet_disable:
+    url: "http://ai-hek.local:8080/api/v1/internet"
+    method: PUT
+    headers:
+      Authorization: !secret ai_hek_auth
+      Content-Type: "application/json"
+    content_type: "application/json"
+    payload: '{"enabled": false}'
+
+rest:
+  - resource: "http://ai-hek.local:8080/api/v1/targets/app"
+    headers:
+      Authorization: !secret ai_hek_auth
+    scan_interval: 15
+    sensor:
+      - name: "ai-hek app remaining"
+        unique_id: ai_hek_app_remaining_seconds
+        value_template: "{{ value_json.remaining_seconds | int(0) }}"
+        unit_of_measurement: "s"
+        json_attributes:
+          - locked
+          - remaining
+          - grant_expires_at
+          - resolved_ips
+  - resource: "http://ai-hek.local:8080/api/v1/internet"
+    headers:
+      Authorization: !secret ai_hek_auth
+    scan_interval: 15
+    binary_sensor:
+      - name: "ai-hek internet access"
+        unique_id: ai_hek_internet_enabled
+        value_template: "{{ value_json.enabled }}"
+        json_attributes:
+          - effective
+          - blocked
+          - blocked_reason
+  - resource: "http://ai-hek.local:8080/api/v1/status"
+    headers:
+      Authorization: !secret ai_hek_auth
+    scan_interval: 30
+    binary_sensor:
+      - name: "ai-hek enforcement ready"
+        unique_id: ai_hek_ready
+        value_template: "{{ value_json.ready }}"
+        json_attributes:
+          - ready_reason
+          - last_applied_at
+
+template:
+  - sensor:
+      - name: "ai-hek app grant remaining"
+        unique_id: ai_hek_app_grant_remaining
+        state: >-
+          {% set s = states('sensor.ai_hek_app_remaining') | int(0) %}
+          {% if s <= 0 %}expired
+          {% elif s >= 86400 %}{{ (s // 86400) }}d {{ ((s % 86400) // 3600) }}h
+          {% elif s >= 3600 %}{{ (s // 3600) }}h {{ ((s % 3600) // 60) }}m
+          {% elif s >= 60 %}{{ (s // 60) }}m {{ (s % 60) }}s
+          {% else %}{{ s }}s{% endif %}
+        icon: mdi:timer-sand
+
+  - switch:
+      - name: "ai-hek internet access"
+        unique_id: ai_hek_internet_switch
+        state: "{{ is_state('binary_sensor.ai_hek_internet_access', 'on') }}"
+        turn_on:
+          - action: rest_command.ai_hek_internet_enable
+        turn_off:
+          - action: rest_command.ai_hek_internet_disable
+
+  - button:
+      - name: "ai-hek unlock app (1h)"
+        unique_id: ai_hek_unlock_app_button
+        press:
+          - action: rest_command.ai_hek_unlock_app
+            data:
+              duration: "1h"
+      - name: "ai-hek lock app"
+        unique_id: ai_hek_lock_app_button
+        press:
+          - action: rest_command.ai_hek_lock_app
+      - name: "ai-hek lock all targets"
+        unique_id: ai_hek_lockdown_button
+        press:
+          - action: rest_command.ai_hek_lockdown

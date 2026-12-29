@@ -1,0 +1,108 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Version bump
+        type: choice
+        default: auto
+        options:
+          - auto
+          - patch
+          - minor
+          - major
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: Mandatory CI
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: Tag and publish release
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Determine version and build artifacts
+        id: build
+        env:
+          BUMP_MODE: ${{ inputs.bump || 'auto' }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          existing=$(git tag --points-at "$GITHUB_SHA" --list 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | head -n 1)
+          if [ -n "$existing" ]; then
+            tag="$existing"
+          else
+            tag=$(sh scripts/next-version.sh "$BUMP_MODE")
+          fi
+          case "$tag" in
+            v[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "invalid version: $tag" >&2; exit 1 ;;
+          esac
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' "$GITHUB_SHA^" 2>/dev/null || true)
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          date=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath \
+              -ldflags="-s -w -X github.com/pdostal/ai-hek/internal/buildinfo.Version=$tag -X github.com/pdostal/ai-hek/internal/buildinfo.Commit=$GITHUB_SHA -X github.com/pdostal/ai-hek/internal/buildinfo.Date=$date" \
+              -o "dist/ai-hek-linux-$arch" ./cmd/ai-hek
+          done
+          cp systemd/ai-hek.service dist/ai-hek.service
+          cp examples/config.yaml dist/config.example.yaml
+          (cd dist && sha256sum ai-hek-linux-amd64 ai-hek-linux-arm64 ai-hek.service config.example.yaml > SHA256SUMS)
+          cat dist/SHA256SUMS
+      - name: Publish tag and GitHub Release in this workflow
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.build.outputs.tag }}
+          PREVIOUS: ${{ steps.build.outputs.previous }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; nothing to overwrite."
+            exit 0
+          fi
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            if [ "$(git rev-list -n 1 "refs/tags/$TAG")" != "$GITHUB_SHA" ]; then
+              echo "Tag $TAG already exists on another commit; refusing to move it." >&2
+              exit 1
+            fi
+          else
+            git tag -a "$TAG" -m "$TAG" "$GITHUB_SHA"
+            git push origin "refs/tags/$TAG"
+          fi
+          if [ -n "$PREVIOUS" ]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+              -f tag_name="$TAG" -f previous_tag_name="$PREVIOUS" -f target_commitish="$GITHUB_SHA" --jq .body > notes.md
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+              -f tag_name="$TAG" -f target_commitish="$GITHUB_SHA" --jq .body > notes.md
+          fi
+          gh release create "$TAG" \
+            dist/ai-hek-linux-amd64 dist/ai-hek-linux-arm64 dist/SHA256SUMS dist/ai-hek.service dist/config.example.yaml \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "$TAG" --notes-file notes.md

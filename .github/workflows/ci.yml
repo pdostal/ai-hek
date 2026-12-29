@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches-ignore:
+      - main
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Unit tests and analysis
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - name: go vet
+        run: go vet ./...
+      - name: Unit tests with race detector
+        run: go test -race ./...
+      - name: Example configuration
+        run: |
+          go build -trimpath -o /tmp/ai-hek ./cmd/ai-hek
+          /tmp/ai-hek check-config --config examples/config.yaml
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+          "$(go env GOPATH)/bin/govulncheck" ./...
+      - name: Example shell script syntax
+        run: sh -n examples/firewalld-setup.sh && sh -n scripts/next-version.sh
+
+  gitleaks:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan git history
+        run: |
+          set -euo pipefail
+          version=8.30.1
+          curl -fsSL -o /tmp/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${version}/gitleaks_${version}_linux_x64.tar.gz"
+          curl -fsSL -o /tmp/gitleaks.sha "https://github.com/gitleaks/gitleaks/releases/download/v${version}/gitleaks_${version}_checksums.txt"
+          (cd /tmp && grep "gitleaks_${version}_linux_x64.tar.gz" gitleaks.sha | sha256sum -c -)
+          sudo tar -C /usr/local/bin -xzf /tmp/gitleaks.tgz gitleaks
+          gitleaks detect --source . --no-banner --redact --config .gitleaks.toml --exit-code 1
+
+  build:
+    name: Cross-build and validate config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Validate example config with built binary
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=0 go build -trimpath -o /tmp/ai-hek ./cmd/ai-hek
+          /tmp/ai-hek check-config --config examples/config.yaml
+          /tmp/ai-hek version
+      - name: Build linux/amd64 (CGO-free)
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o /tmp/ai-hek-linux-amd64 ./cmd/ai-hek
+      - name: Build linux/arm64 (CGO-free)
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o /tmp/ai-hek-linux-arm64 ./cmd/ai-hek
+      - name: Architecture check
+        run: |
+          file /tmp/ai-hek-linux-amd64 /tmp/ai-hek-linux-arm64
+          test "$(uname -m)" != "aarch64" || /tmp/ai-hek-linux-arm64 version
+
+  kernel:
+    name: Kernel nftables test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install nftables
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nftables
+      - name: Real-kernel policy load in isolated netns
+        run: |
+          set -euo pipefail
+          go test -tags kernel -c -o /tmp/ai-hek-kernel.test ./tests
+          sudo /tmp/ai-hek-kernel.test -test.v

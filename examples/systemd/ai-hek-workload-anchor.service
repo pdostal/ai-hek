@@ -1,0 +1,15 @@
+# User unit: install as ~/.config/systemd/user/ai-hek-workload-anchor.service
+# Keep it active so the ai-hek-workload.slice cgroup (and its numeric cgroup ID,
+# which the nftables socket rule matches) persists across workload restarts.
+[Unit]
+Description=ai-hek workload cgroup anchor
+Documentation=https://github.com/pdostal/ai-hek
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+Slice=ai-hek-workload.slice
+
+[Install]
+WantedBy=default.target

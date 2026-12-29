@@ -1,0 +1,136 @@
+# ai-hek
+
+**Default deny. Unlock on demand.**
+
+In Dutch, *hek* means gate: the thing that keeps everything out until you
+deliberately open it. `ai-hek` is a small, self-hosted Linux network access
+controller for AI coding agents and other isolated workloads. It grants and
+revokes access to individual hosts, networks and services for a limited time,
+without changing credentials or configuration on the destination.
+
+It is a network-level firewall controller. It is not an SSH bastion, reverse
+proxy, VPN or authentication gateway.
+
+## How it works
+
+- A system-level `ai-hek` service owns one nftables table, `inet ai_hek`.
+- A controlled systemd service runs in a dedicated anchored slice. Host-side
+  sockets belonging to that slice (including Pasta sockets of rootless Podman
+  containers) are matched with `socket cgroupv2` in the host output hook.
+- Protected networks, protected hostnames and every configured target stay
+  locked. Unlocking a target adds a time-limited grant; locking it or letting
+  the grant expire removes it.
+- Grants and DNS-derived entries use nftables element timeouts, so they expire
+  in the kernel even if `ai-hek` is not running. Allowed flows are marked with a
+  conntrack label; return traffic is re-checked against the same policy, so
+  revocation cuts established connections too.
+- DNS is always allowed when enabled, as is ICMP/ICMPv6. A global internet
+  switch controls generic internet access and resets to its configured default
+  when `ai-hek` restarts. Grants are never restored after a restart.
+- Firewalld is left alone. When it is active, `ai-hek` uses its own nftables
+  table alongside firewalld's and never reloads, flushes or edits firewalld.
+
+## Install
+
+Requirements: Linux with cgroup v2, nftables 1.0.9+ with `socket cgroupv2` and
+conntrack labels, systemd, and either native nftables or firewalld with the
+nftables backend. Rootless Podman with Pasta is supported for the controlled
+containers.
+
+1. Download a release binary for your architecture (`linux-amd64` or
+   `linux-arm64`) and `SHA256SUMS` from the GitHub Releases page.
+2. Verify it:
+
+   ```sh
+   sha256sum --check SHA256SUMS --ignore-missing
+   install -m 0755 ai-hek-linux-amd64 /usr/local/bin/ai-hek
+   ```
+
+3. Create a dedicated system user and configuration directory:
+
+   ```sh
+   useradd --system --no-create-home --shell /usr/sbin/nologin ai-hek
+   install -d -o root -g ai-hek -m 0750 /etc/ai-hek
+   install -d -o root -g root -m 0755 /run/ai-hek
+   cp config.example.yaml /etc/ai-hek/config.yaml
+   chmod 0644 /etc/ai-hek/config.yaml
+   ```
+
+4. Generate a token and store it where only `root` and the `ai-hek` service can
+   read it:
+
+   ```sh
+   ai-hek generate-token > /etc/ai-hek/token
+   chown root:ai-hek /etc/ai-hek/token
+   chmod 0640 /etc/ai-hek/token
+   ```
+
+5. Install the systemd unit and the workload anchor from `examples/`, edit the
+   unit and configuration for your host, then:
+
+   ```sh
+   systemd-analyze verify systemd/ai-hek.service
+   install -m 0644 systemd/ai-hek.service /etc/systemd/system/ai-hek.service
+   systemctl daemon-reload
+   systemctl enable --now ai-hek.service
+   ```
+
+See `docs/deployment.md` for native nftables and firewalld setups, the
+anchored-slice drop-in, startup ordering and safe cutover. Example
+configurations live in `examples/`; the API is specified in
+`docs/openapi.yaml`.
+
+## CLI
+
+`ai-hek serve` runs the daemon. Every other management command talks to the
+running service over its authenticated REST API and never edits firewall state
+directly.
+
+```sh
+ai-hek check-config --config /etc/ai-hek/config.yaml
+ai-hek doctor --config /etc/ai-hek/config.yaml
+ai-hek status
+ai-hek list
+ai-hek unlock TARGET --duration 2h
+ai-hek lock TARGET
+ai-hek lockdown
+ai-hek internet enable
+ai-hek internet disable
+ai-hek version
+```
+
+Client commands read the server URL and token from `AI_HEK_URL` and
+`AI_HEK_TOKEN`, falling back to `server.listen` and `auth.token_file` in the
+configuration. Environment variables `AI_HEK_CONFIG`, `AI_HEK_LISTEN`,
+`AI_HEK_LOG_LEVEL` and `AI_HEK_TOKEN` are supported.
+
+## Security model and limitations
+
+- Unrestricted internet access allows exfiltration through any allowed channel.
+- DNS and ICMP are always permitted and can be used for covert communication.
+- An agent with root access to an unlocked server can establish persistence or
+  use that server as a network pivot.
+- IP-based filtering cannot guarantee application-level hostname isolation.
+  Shared IPs, CDNs, DNS rebinding and changing DNS answers are documented
+  limitations; see `docs/security.md`.
+- The workload must run inside the anchored slice. Processes outside it, host
+  networking containers, and anything started before the baseline was installed
+  are not covered.
+- ai-hek cannot prevent root on the host from deleting its nftables table. It
+  detects the drift, fails readiness and restores the table.
+
+## Development
+
+```sh
+gofmt -l .
+go vet ./...
+go test -race ./...
+go test -tags kernel ./tests/...   # requires root/CAP_NET_ADMIN; see docs/testing.md
+```
+
+Privileged kernel tests are real nftables/cgroup tests and run separately from
+mocked unit tests. A skipped test is never reported as passed.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).

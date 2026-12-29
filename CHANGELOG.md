@@ -1,0 +1,23 @@
+# Changelog
+
+All notable changes are documented here. The project uses semantic versioning;
+releases and binaries are published from GitHub Actions on successful pushes to
+`main`.
+
+## v0.1.0 (unreleased)
+
+- Initial ai-hek controller: native nftables table `inet ai_hek`, anchored
+  systemd slice matching via `socket cgroupv2`, default-deny policy, permanent
+  network exceptions, per-target grants with TCP/UDP port restrictions and
+  kernel-enforced timeouts.
+- DNS-aware protected, allowed and target addresses with TTL handling, stale
+  retention and fail-closed generic internet gating.
+- Conntrack-label return-path enforcement for revoking established flows.
+- Internet switch, lockdown, rollback on failed firewall apply, in-memory audit
+  events, strict YAML configuration and `check-config` / `doctor` commands.
+- Embedded web interface with token login, accessible controls and live
+  firewall status; versioned REST API and OpenAPI description.
+- CLI as authenticated API client; systemd service, workload anchor and
+  firewalld/nftables coexistence examples; Home Assistant YAML examples.
+- CI with race tests, govulncheck, gitleaks, Dependabot, cross-builds, kernel
+  nftables test and same-workflow automatic semantic versioning and releases.

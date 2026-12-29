@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>ai-hek — network access control</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="brand">
+      <h1>ai-hek</h1>
+      <p class="tagline">Default deny. Unlock on demand.</p>
+    </div>
+    <button id="logout-button" class="button secondary" type="button" hidden>Sign out</button>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <div id="global-message" class="message" role="status" aria-live="polite" hidden></div>
+
+    <section id="login-view" aria-labelledby="login-title" hidden>
+      <h2 id="login-title">Sign in</h2>
+      <p>Enter the administrator token to manage network access.</p>
+      <form id="login-form" class="panel form" autocomplete="off">
+        <label for="token-input">Administrator token</label>
+        <input id="token-input" name="token" type="password" autocomplete="current-password" required spellcheck="false" autocapitalize="off">
+        <button class="button primary" type="submit">Sign in</button>
+        <p id="login-error" class="error-text" role="alert" hidden></p>
+      </form>
+    </section>
+
+    <div id="app-view" hidden>
+      <section aria-labelledby="status-title">
+        <h2 id="status-title">Enforcement status</h2>
+        <div id="status-summary" class="panel status-summary"></div>
+        <div class="grid">
+          <article class="panel">
+            <h3>Internet access</h3>
+            <p id="internet-state" class="state-text">Loading…</p>
+            <p id="internet-note" class="muted"></p>
+            <button id="internet-toggle" class="button" type="button">Toggle internet access</button>
+          </article>
+          <article class="panel">
+            <h3>Emergency controls</h3>
+            <p>Revoke every active target grant. The internet switch stays as it is.</p>
+            <button id="lockdown-button" class="button danger" type="button">Lock all targets</button>
+          </article>
+          <article class="panel">
+            <h3>Default access duration</h3>
+            <p id="default-duration" class="big-value">–</p>
+            <p class="muted">Used when a target has no default and no duration is selected.</p>
+          </article>
+        </div>
+      </section>
+
+      <section aria-labelledby="targets-title">
+        <div class="section-head">
+          <h2 id="targets-title">Targets</h2>
+          <button id="refresh-button" class="button secondary" type="button">Refresh now</button>
+        </div>
+        <p id="no-targets" class="muted" hidden>No targets are configured.</p>
+        <div id="targets-list" class="targets"></div>
+      </section>
+
+      <section aria-labelledby="dns-title">
+        <h2 id="dns-title">DNS resolution</h2>
+        <div id="dns-list" class="panel"></div>
+      </section>
+
+      <section aria-labelledby="events-title">
+        <h2 id="events-title">Recent audit events</h2>
+        <div class="panel table-wrap">
+          <table>
+            <thead>
+              <tr><th scope="col">Time</th><th scope="col">Event</th><th scope="col">Target</th><th scope="col">Details</th></tr>
+            </thead>
+            <tbody id="events-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <noscript><p class="noscript">JavaScript is required for the ai-hek web interface. The REST API remains available.</p></noscript>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

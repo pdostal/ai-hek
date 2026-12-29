@@ -1,0 +1,73 @@
+# Example ai-hek configuration. Replace unit/user/hostnames with your own values.
+# Keep real hostnames out of this repository; copy this file to /etc/ai-hek/config.yaml.
+server:
+  listen: "127.0.0.1:8080"
+  # Extra local TCP ports that must stay unreachable from the workload even if a
+  # target is unlocked. Add your HTTPS reverse-proxy port here if the proxy
+  # forwards to the ai-hek API, because L3/L4 rules cannot distinguish paths.
+  management_ports: []
+auth:
+  token_file: "/etc/ai-hek/token"
+  session_duration: 24h
+firewall:
+  # auto | nftables | firewalld — enforcement always uses the dedicated table
+  # inet ai_hek, including when firewalld is active.
+  backend: auto
+workload:
+  type: systemd
+  unit: workload.service
+  scope: user
+  user: workload
+  # Runs in an anchored slice (see examples/systemd/). The anchor keeps the
+  # slice cgroup ID stable across workload restarts.
+  slice: ai-hek-workload.slice
+network:
+  internet_enabled: true
+  allow_dns: true
+  allow_icmp: true
+  protected_networks:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+    - 100.64.0.0/10
+    - 169.254.0.0/16
+    - 127.0.0.0/8
+    - fc00::/7
+    - fe80::/10
+    - "::1/128"
+    # Hostnames are also accepted here; unresolved protected names withhold
+    # generic internet access.
+  allowed_networks: []
+access:
+  default_duration: 24h
+  # Temporary grants are never persisted or restored. true is rejected.
+  restore_on_restart: false
+dns:
+  refresh_interval: 60s
+  query_timeout: 5s
+  respect_ttl: true
+  # Optional explicit resolvers; defaults to /etc/resolv.conf.
+  resolvers: []
+targets:
+  - name: app
+    description: Example application hostname
+    addresses:
+      - app.example.net
+    duration: 1h
+  - name: admin
+    description: Second hostname target
+    addresses:
+      - admin.example.net
+  - name: build
+    description: Host restricted to SSH and HTTPS
+    addresses:
+      - 198.51.100.7/32
+    ports:
+      - 22/tcp
+      - 443/tcp
+  - name: subnet
+    description: Small IPv4 subnet with unrestricted ports
+    addresses:
+      - 203.0.113.0/28
+logging:
+  level: info

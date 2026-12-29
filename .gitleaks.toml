@@ -1,0 +1,4 @@
+title = "ai-hek gitleaks config"
+
+[extend]
+useDefault = true

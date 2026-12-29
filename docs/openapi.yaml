@@ -1,0 +1,381 @@
+openapi: 3.1.0
+info:
+  title: ai-hek API
+  version: 1.0.0
+  description: |
+    Versioned REST API for ai-hek. Bearer tokens are used by CLI and Home
+    Assistant. Browser sessions use an HttpOnly cookie plus the CSRF token from
+    the ai_hek_csrf cookie in X-CSRF-Token for state-changing requests.
+servers:
+  - url: http://127.0.0.1:8080
+security:
+  - bearerAuth: []
+  - cookieAuth: []
+paths:
+  /healthz:
+    get:
+      summary: Liveness
+      security: []
+      responses:
+        "200":
+          description: Process is alive
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SimpleStatus" }
+  /readyz:
+    get:
+      summary: Enforcement readiness
+      security: []
+      responses:
+        "200":
+          description: Enforcement is ready
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SimpleStatus" }
+        "503":
+          description: Enforcement is not ready
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SimpleStatus" }
+  /api/v1/session:
+    post:
+      summary: Exchange the administrator token for a browser session
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token]
+              properties:
+                token: { type: string, writeOnly: true }
+      responses:
+        "200":
+          description: Session cookies set (ai_hek_session HttpOnly, ai_hek_csrf readable)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  expires_at: { type: string, format: date-time }
+                  csrf_token: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+    delete:
+      summary: Log out and invalidate the session
+      responses:
+        "204": { description: Session removed }
+        "403": { $ref: "#/components/responses/CSRFFailed" }
+  /api/v1/status:
+    get:
+      summary: Enforcement status from the kernel readback
+      responses:
+        "200":
+          description: Current status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Status" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/targets:
+    get:
+      summary: List configured targets with live grants and DNS information
+      responses:
+        "200":
+          description: Targets
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [targets]
+                properties:
+                  targets:
+                    type: array
+                    items: { $ref: "#/components/schemas/Target" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/targets/{id}:
+    get:
+      summary: Get one target
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Target
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Target" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/targets/{id}/unlock:
+    post:
+      summary: Grant temporary access to a target
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                duration:
+                  type: string
+                  description: Optional duration overriding target and global defaults (e.g. 15m, 1h, 24h, 7d)
+                  examples: ["1h", "24h", "7d"]
+      responses:
+        "200":
+          description: Grant applied in the kernel
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Target" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/CSRFFailed" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unresolved" }
+        "503": { $ref: "#/components/responses/NotReady" }
+  /api/v1/targets/{id}/lock:
+    post:
+      summary: Revoke one target's grant immediately
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Target locked in the kernel
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Target" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/CSRFFailed" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/NotReady" }
+  /api/v1/lockdown:
+    post:
+      summary: Revoke every target grant without changing the internet switch
+      responses:
+        "204": { description: All grants revoked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/CSRFFailed" }
+        "503": { $ref: "#/components/responses/NotReady" }
+  /api/v1/internet:
+    get:
+      summary: Get the internet switch state
+      responses:
+        "200":
+          description: Internet state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Internet" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    put:
+      summary: Set the internet switch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        "200":
+          description: Internet switch applied
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Internet" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/CSRFFailed" }
+        "503": { $ref: "#/components/responses/NotReady" }
+  /api/v1/events:
+    get:
+      summary: Recent in-memory audit events, newest first
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 50 }
+      responses:
+        "200":
+          description: Events
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events]
+                properties:
+                  events:
+                    type: array
+                    items: { $ref: "#/components/schemas/Event" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: ai_hek_session
+  schemas:
+    SimpleStatus:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+    Status:
+      type: object
+      required: [ready, server_time, internet, workload, firewall, dns, default_duration]
+      properties:
+        ready: { type: boolean }
+        ready_reason: { type: string }
+        server_time: { type: string, format: date-time }
+        last_applied_at: { type: string, format: date-time }
+        default_duration: { type: string }
+        internet: { $ref: "#/components/schemas/Internet" }
+        workload:
+          type: object
+          properties:
+            scope: { type: string }
+            user: { type: string }
+            unit: { type: string }
+            slice: { type: string }
+            anchor_cgroup: { type: string }
+            unit_cgroup: { type: string }
+            cgroup_level: { type: integer }
+            anchor_ok: { type: boolean }
+            unit_in_slice: { type: boolean }
+        firewall:
+          type: object
+          properties:
+            backend: { type: string }
+            table: { type: string }
+            table_present: { type: boolean }
+            managed_by_us: { type: boolean }
+            error: { type: string }
+        dns:
+          type: array
+          items: { $ref: "#/components/schemas/DNSName" }
+    Internet:
+      type: object
+      required: [enabled, default, effective, blocked]
+      properties:
+        enabled: { type: boolean, description: Manually selected switch state }
+        default: { type: boolean, description: Configured default restored on restart }
+        effective: { type: boolean, description: Whether generic internet is actually permitted now }
+        blocked: { type: boolean, description: Switch is on but withheld (e.g. unresolved reserved DNS) }
+        blocked_reason: { type: string }
+    Target:
+      type: object
+      required: [id, name, locked, ports, addresses, resolved_ips, dns, remaining_seconds]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        locked: { type: boolean }
+        default_duration: { type: string }
+        ports:
+          type: array
+          items: { type: string, examples: ["22/tcp"] }
+        addresses:
+          type: array
+          items: { type: string }
+        resolved_ips:
+          type: array
+          items: { type: string }
+        dns:
+          type: array
+          items: { $ref: "#/components/schemas/DNSName" }
+        grant_expires_at: { type: string, format: date-time }
+        remaining_seconds: { type: integer }
+        remaining: { type: string }
+    DNSName:
+      type: object
+      required: [name, ipv4, ipv6]
+      properties:
+        name: { type: string }
+        ipv4: { $ref: "#/components/schemas/DNSFamily" }
+        ipv6: { $ref: "#/components/schemas/DNSFamily" }
+    DNSFamily:
+      type: object
+      required: [status, addresses]
+      properties:
+        status: { type: string, enum: [pending, ok, empty, nxdomain, error] }
+        addresses:
+          type: array
+          items: { type: string }
+        valid_until: { type: string, format: date-time }
+        last_attempt: { type: string, format: date-time }
+        last_success: { type: string, format: date-time }
+        error: { type: string }
+    Event:
+      type: object
+      required: [time, type, severity, message]
+      properties:
+        time: { type: string, format: date-time }
+        type: { type: string }
+        severity: { type: string, enum: [info, warn, error] }
+        target: { type: string }
+        duration: { type: string }
+        actor: { type: string }
+        message: { type: string }
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: Missing or invalid authentication
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    CSRFFailed:
+      description: Missing or invalid CSRF token for a cookie session
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: Unknown target
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unresolved:
+      description: Target has no resolved addresses
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotReady:
+      description: Enforcement is not ready or the firewall operation failed; no change was made
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    RateLimited:
+      description: Too many login attempts
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
