@@ -4,6 +4,18 @@ All notable changes are documented here. The project uses semantic versioning;
 releases and binaries are published from GitHub Actions on successful pushes to
 `main`.
 
+## v0.1.2
+
+- Allow targets inside `protected_networks` and `allowed_networks`; document
+  and test precedence: active grants override both, while a locked target stays
+  reserved.
+- Resolve single-label hostnames using resolv.conf search domains and `ndots`
+  when using system resolvers.
+- Simplify the web interface to a minimal target list with compact controls,
+  collapsed DNS/activity details and inline error messages. Unlock now uses
+  the target/global default duration unless a preset or custom duration is
+  chosen, and unresolved targets show why before a 422 can happen.
+
 ## v0.1.0 (unreleased)
 
 - Initial ai-hek controller: native nftables table `inet ai_hek`, anchored

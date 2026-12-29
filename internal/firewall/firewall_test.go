@@ -123,3 +123,46 @@ func TestRenderExpiredGrantOmitted(t *testing.T) {
 		t.Fatal("expired target must still be reserved")
 	}
 }
+
+func TestRenderTargetPrecedenceOverProtectedAndAllowed(t *testing.T) {
+	now := time.Now()
+	p := Policy{
+		Now: now, CgroupPath: "system.slice/ai-hek-workload.slice", CgroupLevel: 2,
+		AllowDNS: true, AllowICMP: true, Internet: true,
+		Protected4: []netip.Prefix{mustPrefix(t, "10.0.0.0/8")},
+		Allowed4:   []netip.Prefix{mustPrefix(t, "10.1.2.0/24")},
+		Targets: []TargetRules{{
+			Static4: []netip.Prefix{mustPrefix(t, "10.1.2.50/32")},
+			Active:  true, Expires: now.Add(time.Hour),
+			Ports: []config.Port{{Proto: "tcp", Port: 443}},
+		}},
+	}
+	script, err := Render(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := script
+	grant := strings.Index(out, "ip daddr @g0_s_v4 tcp dport { 443 } ct label set ct label | 127 accept")
+	targetDrop := strings.Index(out, "ip daddr @targets_v4 drop")
+	allowed := strings.Index(out, "ip daddr @allowed_v4 ct label")
+	internet := strings.Index(out, "ip daddr @internet_v4")
+	if grant < 0 || targetDrop < 0 || allowed < 0 || internet < 0 {
+		t.Fatalf("missing expected rules:\n%s", out)
+	}
+	if !(grant < targetDrop && targetDrop < allowed && allowed < internet) {
+		t.Fatalf("wrong precedence order grant=%d targetDrop=%d allowed=%d internet=%d", grant, targetDrop, allowed, internet)
+	}
+	// With the target locked the reservation drop still precedes allowed_networks.
+	p.Targets[0].Active = false
+	script, err = Render(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Index(script, "ip daddr @targets_v4 drop") > strings.Index(script, "ip daddr @allowed_v4 ct label") {
+		t.Fatal("locked target must beat allowed_networks")
+	}
+	// Target 10.1.2.50 is inside the protected /8; internet must exclude the /8.
+	if !strings.Contains(script, "ip daddr @internet_v4 ip daddr != @protected_v4 ip daddr != @protected_dyn_v4") {
+		t.Fatal("protected exclusion missing from internet rule")
+	}
+}

@@ -36,7 +36,8 @@ network:
     - fe80::/10
     - "::1/128"
     # Hostnames are also accepted here; unresolved protected names withhold
-    # generic internet access.
+    # generic internet access. Targets may sit inside protected or allowed
+    # networks: a locked target stays blocked, an unlocked target wins.
   allowed_networks: []
 access:
   default_duration: 24h
@@ -46,7 +47,9 @@ dns:
   refresh_interval: 60s
   query_timeout: 5s
   respect_ttl: true
-  # Optional explicit resolvers; defaults to /etc/resolv.conf.
+  # Optional explicit resolvers; defaults to /etc/resolv.conf (including its
+  # search domains for single-label hostnames). Explicit resolvers do not
+  # inherit search domains.
   resolvers: []
 targets:
   - name: app

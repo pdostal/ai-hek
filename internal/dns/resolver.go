@@ -32,11 +32,14 @@ type Querier interface {
 type Client struct {
 	Servers []string
 	Timeout time.Duration
+	Search  []string
+	Ndots   int
 }
 
 // NewClient loads resolvers from config or /etc/resolv.conf.
 func NewClient(resolvers []string, timeout time.Duration) (*Client, error) {
-	var servers []string
+	var servers, search []string
+	ndots := 1
 	if len(resolvers) > 0 {
 		for _, s := range resolvers {
 			servers = append(servers, net.JoinHostPort(s, "53"))
@@ -47,16 +50,82 @@ func NewClient(resolvers []string, timeout time.Duration) (*Client, error) {
 			for _, s := range rc.Servers {
 				servers = append(servers, net.JoinHostPort(s, rc.Port))
 			}
+			for _, d := range rc.Search {
+				d = strings.TrimSuffix(strings.TrimSpace(d), ".")
+				if d != "" && d != "." {
+					search = append(search, d)
+				}
+			}
+			if rc.Ndots > 0 {
+				ndots = rc.Ndots
+			}
 		}
 	}
 	if len(servers) == 0 {
 		return nil, errors.New("no DNS resolvers configured or found in /etc/resolv.conf")
 	}
-	return &Client{Servers: servers, Timeout: timeout}, nil
+	return &Client{Servers: servers, Timeout: timeout, Search: search, Ndots: ndots}, nil
 }
 
+// candidates applies resolv.conf ndots/search rules for non-absolute names.
+func (c *Client) candidates(name string) []string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil
+	}
+	if strings.HasSuffix(name, ".") {
+		return []string{strings.TrimSuffix(name, ".")}
+	}
+	ndots := c.Ndots
+	if ndots <= 0 {
+		ndots = 1
+	}
+	if strings.Count(name, ".") >= ndots {
+		return []string{name}
+	}
+	var out []string
+	seen := map[string]bool{}
+	add := func(v string) {
+		v = strings.TrimSuffix(strings.TrimSpace(v), ".")
+		if v != "" && !seen[strings.ToLower(v)] {
+			seen[strings.ToLower(v)] = true
+			out = append(out, v)
+		}
+	}
+	for _, d := range c.Search {
+		d = strings.TrimSuffix(strings.TrimSpace(d), ".")
+		if d != "" && d != "." {
+			add(name + "." + d)
+		}
+	}
+	add(name)
+	return out
+}
+
+// Query tries search-domain candidates (for single-label or below-ndots
+// hostnames) and then the absolute name. CNAME targets are always absolute.
 func (c *Client) Query(ctx context.Context, name string, qtype uint16) (QueryResult, error) {
-	return c.queryDepth(ctx, name, qtype, 0)
+	var last QueryResult
+	haveLast := false
+	var lastErr error
+	for _, cand := range c.candidates(name) {
+		res, err := c.queryDepth(ctx, cand, qtype, 0)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if res.RCode == mdns.RcodeSuccess && len(res.Addrs) > 0 {
+			return res, nil
+		}
+		last, haveLast = res, true
+	}
+	if haveLast {
+		return last, nil
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("no DNS candidates for %q", name)
+	}
+	return QueryResult{}, lastErr
 }
 
 func (c *Client) queryDepth(ctx context.Context, name string, qtype uint16, depth int) (QueryResult, error) {

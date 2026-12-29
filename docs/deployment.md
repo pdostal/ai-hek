@@ -142,7 +142,29 @@ web UI. Session cookies are marked `Secure` when the request is TLS or carries
 `X-Forwarded-Proto: https`. Set `server.listen` to localhost when using a local
 proxy.
 
-## 5. Recovery: workload fails to start
+## LAN access to the web UI and API
+
+By default the API listens only on `127.0.0.1:8080`. To use the UI from other
+machines on a trusted LAN, set `server.listen: "0.0.0.0:8080"` and open the
+port in the host firewall. With firewalld, add it at runtime and permanently
+without reloading firewalld:
+
+```sh
+sudo firewall-cmd --zone=public --add-port=8080/tcp
+sudo firewall-cmd --zone=public --permanent --add-port=8080/tcp
+sudo firewall-cmd --zone=public --list-ports
+```
+
+Then restart `ai-hek.service`. This exposes the admin interface over plain
+HTTP: the login token and session cookie are readable by anyone who can sniff
+the LAN. Prefer HTTPS termination on a reverse proxy and list its local port
+in `server.management_ports` so the workload can never reach it.
+
+The workload itself still cannot reach the API: local host addresses on the
+listen port and management ports are hard-dropped for the controlled cgroup,
+even when the listener is bound to `0.0.0.0`.
+
+## 6. Recovery: workload fails to start
 
 Install the workload drop-in only **after** `ai-hek.service` is active and the
 readiness marker exists:
@@ -176,7 +198,7 @@ Also check `systemctl is-active ai-hek.service` and
 run `sudo systemctl disable --now ai-hek.service`; never disable firewalld or
 flush nftables to recover a workload.
 
-## 6. Upgrade, stop, uninstall
+## 7. Upgrade, stop, uninstall
 
 - **Upgrade:** verify the downloaded release with `SHA256SUMS`, replace
   `/usr/local/bin/ai-hek`, then `systemctl restart ai-hek`. The old table stays

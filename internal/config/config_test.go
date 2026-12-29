@@ -94,18 +94,15 @@ func TestParseRejectsUnknownFieldAndBadTypes(t *testing.T) {
 	}
 }
 
-func TestParseRejectsTargetInsideAllowedOrProtected(t *testing.T) {
-	yaml := baseYAML + `
-`
-	_ = yaml
-	// target inside allowed_networks
-	in := strings.Replace(baseYAML, "  allowed_networks: []", "  allowed_networks: [192.0.2.0/24]", 1)
-	if _, err := Parse([]byte(in)); err == nil || !strings.Contains(err.Error(), "allowed_networks") {
-		t.Fatalf("expected allowed overlap error, got %v", err)
+func TestParseAllowsTargetsInsideProtectedAndAllowedNetworks(t *testing.T) {
+	insideBoth := strings.Replace(baseYAML, "      - 192.0.2.0/26", "      - 10.99.0.5/32", 1)
+	insideBoth = strings.Replace(insideBoth, "  allowed_networks: []", "  allowed_networks: [10.99.0.0/24]", 1)
+	if _, err := Parse([]byte(insideBoth)); err != nil {
+		t.Fatalf("target inside protected and allowed networks must be accepted: %v", err)
 	}
-	in = strings.Replace(baseYAML, "      - 192.0.2.0/26", "      - 10.1.2.0/24", 1)
-	if _, err := Parse([]byte(in)); err == nil || !strings.Contains(err.Error(), "protected_networks") {
-		t.Fatalf("expected protected overlap error, got %v", err)
+	insideProtected := strings.Replace(baseYAML, "      - 192.0.2.0/26", "      - 10.1.2.0/24", 1)
+	if _, err := Parse([]byte(insideProtected)); err != nil {
+		t.Fatalf("target inside protected network must be accepted: %v", err)
 	}
 }
 

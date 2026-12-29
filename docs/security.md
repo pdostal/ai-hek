@@ -15,6 +15,11 @@
   reserved. Targets stay unreachable even when generic internet is enabled.
   Active grants are checked before the target reservation drop, so independent
   overlapping targets can be unlocked and revoked independently.
+- Precedence, highest first: management hard drop; DNS/ICMP exceptions;
+  active target grants; locked-target reservation drop; `allowed_networks`;
+  generic internet (excluding protected networks/hostnames); default drop.
+  A target may therefore live inside a protected or allowed network: it stays
+  blocked while locked, and an explicit unlock takes precedence over both.
 - Port-restricted grants apply to TCP and UDP; ICMP/ICMPv6 remains globally
   allowed by policy and cannot be restricted per target.
 - Every temporary grant and DNS-derived set element carries a kernel nftables
@@ -68,6 +73,10 @@
   expire. A restart rebuilds everything from current DNS.
 - DNS resolution failures for allowed-network hostnames simply grant no
   exception. No wildcard DNS rules are generated.
+- Single-label or below-`ndots` hostnames are expanded with the search domains
+  from `/etc/resolv.conf` when no explicit `dns.resolvers` list is configured;
+  fully qualified names are queried as-is. Explicit resolver lists do not
+  inherit search domains, so use FQDNs there.
 
 ## Known limitations
 

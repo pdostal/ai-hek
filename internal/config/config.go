@@ -259,12 +259,10 @@ func (c Config) Validate() error {
 		add("logging.level must be debug, info, warn or error")
 	}
 
-	protected, err := ParseNetSpec(c.Network.ProtectedNetworks)
-	if err != nil {
+	if _, err := ParseNetSpec(c.Network.ProtectedNetworks); err != nil {
 		add("network.protected_networks: %v", err)
 	}
-	allowed, err := ParseNetSpec(c.Network.AllowedNetworks)
-	if err != nil {
+	if _, err := ParseNetSpec(c.Network.AllowedNetworks); err != nil {
 		add("network.allowed_networks: %v", err)
 	}
 
@@ -286,24 +284,16 @@ func (c Config) Validate() error {
 		if len(t.Addresses) == 0 {
 			add("%s.addresses must not be empty", label)
 		}
-		spec, err := ParseNetSpec(t.Addresses)
-		if err != nil {
+		// Targets may overlap protected or allowed networks: a locked target
+		// stays reserved, an unlocked target takes precedence over both.
+		if _, err := ParseNetSpec(t.Addresses); err != nil {
 			add("%s.addresses: %v", label, err)
-		} else if err == nil && protected.Overlaps(spec) {
-			add("%s.addresses overlaps network.protected_networks; protected networks use allowed_networks for exceptions", label)
 		}
 		if _, err := ParsePorts(t.Ports); err != nil {
 			add("%s.ports: %v", label, err)
 		}
 		if t.Duration.Duration < 0 {
 			add("%s.duration must be positive when set", label)
-		}
-		for _, p := range spec.Prefixes {
-			for _, a := range allowed.Prefixes {
-				if p.Overlaps(a) {
-					add("%s.addresses overlaps network.allowed_networks (%s); targets are always locked unless explicitly unlocked", label, a)
-				}
-			}
 		}
 	}
 	if len(errs) > 0 {

@@ -148,3 +148,55 @@ func TestClientFollowsCNAMEAndRecordsMinTTL(t *testing.T) {
 		t.Fatalf("unexpected result: %+v", res)
 	}
 }
+
+func TestClientCandidatesUseSearchDomains(t *testing.T) {
+	c := &Client{Search: []string{"example.internal", "corp.example"}, Ndots: 1}
+	got := c.candidates("grandcentral")
+	want := []string{"grandcentral.example.internal", "grandcentral.corp.example", "grandcentral"}
+	if len(got) != len(want) {
+		t.Fatalf("candidates=%v want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("candidates=%v want %v", got, want)
+		}
+	}
+	if got := c.candidates("app.example.net"); len(got) != 1 || got[0] != "app.example.net" {
+		t.Fatalf("FQDN should not use search: %v", got)
+	}
+	if got := c.candidates("grandcentral."); len(got) != 1 || got[0] != "grandcentral" {
+		t.Fatalf("absolute name should not use search: %v", got)
+	}
+}
+
+func TestClientUsesSearchDomainForSingleLabel(t *testing.T) {
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("local UDP unavailable: %v", err)
+	}
+	addr := pc.LocalAddr().String()
+	handler := mdns.HandlerFunc(func(w mdns.ResponseWriter, r *mdns.Msg) {
+		resp := new(mdns.Msg)
+		resp.SetReply(r)
+		q := r.Question[0]
+		if q.Name == "grandcentral.example.internal." && q.Qtype == mdns.TypeA {
+			resp.Answer = append(resp.Answer, &mdns.A{Hdr: mdns.RR_Header{Name: q.Name, Rrtype: mdns.TypeA, Class: mdns.ClassINET, Ttl: 120}, A: net.ParseIP("192.0.2.99")})
+		} else {
+			resp.Rcode = mdns.RcodeNameError
+		}
+		_ = w.WriteMsg(resp)
+	})
+	srv := &mdns.Server{PacketConn: pc, Handler: handler}
+	go srv.ActivateAndServe()
+	defer srv.Shutdown()
+	c := &Client{Servers: []string{addr}, Timeout: 2 * time.Second, Search: []string{"example.internal"}, Ndots: 1}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	res, err := c.Query(ctx, "grandcentral", mdns.TypeA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Addrs) != 1 || res.Addrs[0].String() != "192.0.2.99" {
+		t.Fatalf("unexpected search result: %+v", res)
+	}
+}
