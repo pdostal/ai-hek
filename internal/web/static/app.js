@@ -200,24 +200,6 @@
     for (const t of state.targets) box.appendChild(targetRow(t));
   }
 
-  function renderDNS() {
-    const box = $("dns");
-    box.replaceChildren();
-    const snaps = state.status.dns || [];
-    if (!snaps.length) { box.appendChild(el("p", "meta", "None.")); return; }
-    for (const d of snaps) {
-      const row = el("div", "dns-row");
-      let text = d.name;
-      for (const [label, fam] of [["v4", d.ipv4], ["v6", d.ipv6]]) {
-        text += " · " + label + " " + fam.status;
-        if (fam.addresses && fam.addresses.length) text += " " + fam.addresses.join(", ");
-        if (fam.error) text += " (" + fam.error + ")";
-      }
-      row.textContent = text;
-      box.appendChild(row);
-    }
-  }
-
   function renderEvents(events) {
     const list = $("events");
     list.replaceChildren();
@@ -241,7 +223,6 @@
     state.targets = targets.targets || [];
     renderStatus();
     renderTargets();
-    renderDNS();
     renderEvents(events.events || []);
     showApp();
   }

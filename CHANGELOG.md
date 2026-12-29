@@ -4,6 +4,11 @@ All notable changes are documented here. The project uses semantic versioning;
 releases and binaries are published from GitHub Actions on successful pushes to
 `main`.
 
+## v0.1.4
+
+- Remove the collapsible DNS and Activity panels from the web UI; activity is
+  always visible and DNS status stays on each target.
+
 ## v0.1.2
 
 - Allow targets inside `protected_networks` and `allowed_networks`; document
