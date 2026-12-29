@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -185,6 +186,38 @@ func cookieHeader(cookies []*http.Cookie, withCSRF bool) map[string]string {
 		h["X-CSRF-Token"] = csrf
 	}
 	return h
+}
+
+func TestPersistedSessionAcrossServerRestart(t *testing.T) {
+	cfg := config.Defaults()
+	cfg.Auth.SessionDuration = config.Duration{Duration: time.Hour}
+	cfg.Auth.SessionFile = filepath.Join(t.TempDir(), "sessions.json")
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	newServer := func() *httptest.Server {
+		s := New(cfg, &fakeCtrl{internet: true, locked: true}, testTokenText, nil, log, time.Now)
+		ts := httptest.NewServer(s.Handler())
+		t.Cleanup(ts.Close)
+		return ts
+	}
+	ts1 := newServer()
+	cookies, code := login(t, ts1, testTokenText)
+	if code != 200 {
+		t.Fatalf("login: %d", code)
+	}
+	ts2 := newServer()
+	resp, _ := doReq(t, ts2, "GET", "/api/v1/status", "", cookieHeader(cookies, false))
+	if resp.StatusCode != 200 {
+		t.Fatalf("session not restored: %d", resp.StatusCode)
+	}
+	resp, _ = doReq(t, ts2, "DELETE", "/api/v1/session", "", cookieHeader(cookies, true))
+	if resp.StatusCode != 204 {
+		t.Fatalf("logout: %d", resp.StatusCode)
+	}
+	ts3 := newServer()
+	resp, _ = doReq(t, ts3, "GET", "/api/v1/status", "", cookieHeader(cookies, false))
+	if resp.StatusCode != 401 {
+		t.Fatalf("logged-out session restored: %d", resp.StatusCode)
+	}
 }
 
 func TestSessionLoginCSRFAndLogout(t *testing.T) {

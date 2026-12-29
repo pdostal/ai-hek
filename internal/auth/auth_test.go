@@ -77,6 +77,63 @@ func TestSessionsExpireAndAreStoredHashed(t *testing.T) {
 	}
 }
 
+func TestPersistentSessionsSurviveRestartAndTokenChange(t *testing.T) {
+	now := time.Unix(1000, 0)
+	path := filepath.Join(t.TempDir(), "state", "sessions.json")
+	token := "unit-test-token-not-a-secret-123456"
+	s, err := NewPersistentSessions(time.Hour, func() time.Time { return now }, path, token, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, csrf, exp, err := s.Create()
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("session file mode = %o", info.Mode().Perm())
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), id) || strings.Contains(string(raw), token) {
+		t.Fatal("session file stores raw id or token")
+	}
+
+	reloaded, err := NewPersistentSessions(time.Hour, func() time.Time { return now }, path, token, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, ok := reloaded.Lookup(id)
+	if !ok || sess.CSRF != csrf || !sess.ExpiresAt.Equal(exp) {
+		t.Fatal("session did not survive restart")
+	}
+	if _, ok := reloaded.Lookup(id); !ok {
+		t.Fatal("lookup failed after reload")
+	}
+
+	rotated, err := NewPersistentSessions(time.Hour, func() time.Time { return now }, path, "another-token-0123456789", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := rotated.Lookup(id); ok {
+		t.Fatal("session survived token rotation")
+	}
+
+	reloaded.Delete(id)
+	again, err := NewPersistentSessions(time.Hour, func() time.Time { return now }, path, token, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := again.Lookup(id); ok {
+		t.Fatal("deleted session survived restart")
+	}
+}
+
 func TestLoginLimiter(t *testing.T) {
 	now := time.Unix(0, 0)
 	l := NewLoginLimiter(2, time.Minute, func() time.Time { return now })

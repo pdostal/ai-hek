@@ -9,6 +9,9 @@ server:
 auth:
   token_file: "/etc/ai-hek/token"
   session_duration: 24h
+  # Web login sessions survive service restarts. Requires a writable directory
+  # (StateDirectory=ai-hek in the shipped unit). Empty keeps sessions in memory.
+  session_file: /var/lib/ai-hek/sessions.json
 firewall:
   # auto | nftables | firewalld — enforcement always uses the dedicated table
   # inet ai_hek, including when firewalld is active.

@@ -5,9 +5,12 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -70,12 +73,15 @@ type Session struct {
 	ExpiresAt time.Time
 }
 
-// Sessions is a bounded in-memory session store.
+// Sessions is a bounded session store, optionally persisted to a state file.
 type Sessions struct {
-	mu       sync.Mutex
-	duration time.Duration
-	byHash   map[[32]byte]*Session
-	now      func() time.Time
+	mu        sync.Mutex
+	duration  time.Duration
+	byHash    map[[32]byte]*Session
+	now       func() time.Time
+	path      string
+	tokenHash [32]byte
+	onError   func(error)
 }
 
 func NewSessions(duration time.Duration, now func() time.Time) *Sessions {
@@ -86,6 +92,128 @@ func NewSessions(duration time.Duration, now func() time.Time) *Sessions {
 		duration = 24 * time.Hour
 	}
 	return &Sessions{duration: duration, byHash: map[[32]byte]*Session{}, now: now}
+}
+
+type storedSession struct {
+	IDHash    string    `json:"id_hash"`
+	CSRF      string    `json:"csrf"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+type storedSessions struct {
+	Version   int             `json:"version"`
+	TokenHash string          `json:"token_hash"`
+	Sessions  []storedSession `json:"sessions"`
+}
+
+const sessionStoreVersion = 1
+
+// NewPersistentSessions loads sessions from path and saves mutations to it.
+// Sessions are bound to the token digest: rotating the token discards them.
+func NewPersistentSessions(duration time.Duration, now func() time.Time, path, token string, onError func(error)) (*Sessions, error) {
+	s := NewSessions(duration, now)
+	s.path = path
+	s.tokenHash = sha256.Sum256([]byte(token))
+	if onError == nil {
+		onError = func(error) {}
+	}
+	s.onError = onError
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return s, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read session file: %w", err)
+	}
+	var f storedSessions
+	if err := json.Unmarshal(data, &f); err != nil {
+		return nil, fmt.Errorf("parse session file: %w", err)
+	}
+	if f.Version != sessionStoreVersion || !TokenEqual(f.TokenHash, hex.EncodeToString(s.tokenHash[:])) {
+		return s, nil
+	}
+	current := s.now()
+	for _, st := range f.Sessions {
+		hb, err := hex.DecodeString(st.IDHash)
+		if err != nil || len(hb) != 32 || st.CSRF == "" || !st.ExpiresAt.After(current) {
+			continue
+		}
+		var h [32]byte
+		copy(h[:], hb)
+		s.byHash[h] = &Session{IDHash: h, CSRF: st.CSRF, ExpiresAt: st.ExpiresAt}
+	}
+	for len(s.byHash) > maxSessions {
+		s.evictOldestLocked()
+	}
+	return s, nil
+}
+
+func (s *Sessions) evictOldestLocked() {
+	var oldest [32]byte
+	var oldestExpiry time.Time
+	first := true
+	for h, existing := range s.byHash {
+		if first || existing.ExpiresAt.Before(oldestExpiry) {
+			oldest, oldestExpiry, first = h, existing.ExpiresAt, false
+		}
+	}
+	if !first {
+		delete(s.byHash, oldest)
+	}
+}
+
+func (s *Sessions) saveLocked() {
+	if s.path == "" {
+		return
+	}
+	f := storedSessions{Version: sessionStoreVersion, TokenHash: hex.EncodeToString(s.tokenHash[:])}
+	for h, sess := range s.byHash {
+		f.Sessions = append(f.Sessions, storedSession{IDHash: hex.EncodeToString(h[:]), CSRF: sess.CSRF, ExpiresAt: sess.ExpiresAt})
+	}
+	data, err := json.Marshal(f)
+	if err != nil {
+		s.onError(err)
+		return
+	}
+	dir := filepath.Dir(s.path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		s.onError(err)
+		return
+	}
+	tmp, err := os.CreateTemp(dir, ".sessions-*")
+	if err != nil {
+		s.onError(err)
+		return
+	}
+	name := tmp.Name()
+	ok := false
+	defer func() {
+		if !ok {
+			_ = tmp.Close()
+			_ = os.Remove(name)
+		}
+	}()
+	if err := tmp.Chmod(0o600); err != nil {
+		s.onError(err)
+		return
+	}
+	if _, err := tmp.Write(data); err != nil {
+		s.onError(err)
+		return
+	}
+	if err := tmp.Sync(); err != nil {
+		s.onError(err)
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		s.onError(err)
+		return
+	}
+	if err := os.Rename(name, s.path); err != nil {
+		s.onError(err)
+		return
+	}
+	ok = true
 }
 
 func randomString(n int) (string, error) {
@@ -117,18 +245,10 @@ func (s *Sessions) Create() (id, csrf string, expires time.Time, err error) {
 		}
 	}
 	if len(s.byHash) >= maxSessions {
-		// Evict the session closest to expiry to keep memory bounded.
-		var oldest [32]byte
-		var oldestExpiry time.Time
-		first := true
-		for h, existing := range s.byHash {
-			if first || existing.ExpiresAt.Before(oldestExpiry) {
-				oldest, oldestExpiry, first = h, existing.ExpiresAt, false
-			}
-		}
-		delete(s.byHash, oldest)
+		s.evictOldestLocked()
 	}
 	s.byHash[sess.IDHash] = sess
+	s.saveLocked()
 	return id, csrf, expires, nil
 }
 
@@ -147,6 +267,7 @@ func (s *Sessions) Lookup(id string) (*Session, bool) {
 	}
 	if !sess.ExpiresAt.After(now) {
 		delete(s.byHash, h)
+		s.saveLocked()
 		return nil, false
 	}
 	cp := *sess
@@ -160,6 +281,7 @@ func (s *Sessions) Delete(id string) {
 	}
 	s.mu.Lock()
 	delete(s.byHash, sha256.Sum256([]byte(id)))
+	s.saveLocked()
 	s.mu.Unlock()
 }
 

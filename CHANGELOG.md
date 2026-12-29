@@ -4,6 +4,13 @@ All notable changes are documented here. The project uses semantic versioning;
 releases and binaries are published from GitHub Actions on successful pushes to
 `main`.
 
+## v0.1.5
+
+- Persist web login sessions across service restarts via `auth.session_file`;
+  records are stored `0600`, bound to the token digest, and cleared on token
+  rotation or logout. The shipped unit creates `/var/lib/ai-hek` via
+  `StateDirectory=ai-hek`.
+
 ## v0.1.4
 
 - Remove the collapsible DNS and Activity panels from the web UI; activity is

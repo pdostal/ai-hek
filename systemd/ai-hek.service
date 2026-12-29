@@ -17,6 +17,8 @@ KillSignal=SIGTERM
 
 RuntimeDirectory=ai-hek
 RuntimeDirectoryMode=0755
+StateDirectory=ai-hek
+StateDirectoryMode=0700
 ReadWritePaths=/run/ai-hek
 
 # Only CAP_NET_ADMIN is needed for nftables. The binary never invokes a shell.

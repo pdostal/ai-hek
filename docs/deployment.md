@@ -140,7 +140,10 @@ grant or DNS rule, so an unlocked target can never expose the API.
 The API uses Bearer tokens for automation and HttpOnly session cookies for the
 web UI. Session cookies are marked `Secure` when the request is TLS or carries
 `X-Forwarded-Proto: https`. Set `server.listen` to localhost when using a local
-proxy.
+proxy. Set `auth.session_file` (for example `/var/lib/ai-hek/sessions.json`)
+to keep logins across service restarts; the shipped unit provides
+`/var/lib/ai-hek` via `StateDirectory=ai-hek`. Leave it empty for memory-only
+sessions.
 
 ## LAN access to the web UI and API
 
@@ -217,6 +220,7 @@ flush nftables to recover a workload.
   drop-ins, then remove only the ai-hek table as root: `nft delete table inet
   ai_hek`. Never flush the full ruleset.
 - **Token rotation:** replace `/etc/ai-hek/token` (or `AI_HEK_TOKEN`), restart
-  the service; all web sessions become invalid because sessions live in memory.
+  the service; all web sessions become invalid, including persisted ones,
+  because session records are bound to the token digest.
 
 Release downloads never install or restart anything by themselves.

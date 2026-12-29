@@ -55,8 +55,19 @@ func New(cfg config.Config, ctrl Controller, token string, web http.Handler, log
 	if now == nil {
 		now = time.Now
 	}
+	sessions := auth.NewSessions(cfg.Auth.SessionDuration.Duration, now)
+	if cfg.Auth.SessionFile != "" {
+		persisted, err := auth.NewPersistentSessions(cfg.Auth.SessionDuration.Duration, now, cfg.Auth.SessionFile, token, func(err error) {
+			log.Warn("session persistence failed", "error", err)
+		})
+		if err != nil {
+			log.Warn("session file unreadable; using in-memory sessions", "path", cfg.Auth.SessionFile, "error", err)
+		} else {
+			sessions = persisted
+		}
+	}
 	s := &Server{
-		cfg: cfg, ctrl: ctrl, token: token, sessions: auth.NewSessions(cfg.Auth.SessionDuration.Duration, now),
+		cfg: cfg, ctrl: ctrl, token: token, sessions: sessions,
 		limiter: auth.NewLoginLimiter(5, 5*time.Minute, now), log: log, now: now, mux: http.NewServeMux(), web: web,
 	}
 	s.routes()

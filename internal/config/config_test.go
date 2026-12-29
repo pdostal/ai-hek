@@ -85,6 +85,7 @@ func TestParseRejectsUnknownFieldAndBadTypes(t *testing.T) {
 		"access:\n  default_duration: 0s\n",
 		"dns:\n  refresh_interval: 2s\n  query_timeout: 5s\n",
 		"---\n{}\n---\n{}\n",
+		"auth:\n  session_file: relative/path\n",
 		"",
 	}
 	for i, in := range cases {

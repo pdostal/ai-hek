@@ -51,6 +51,10 @@
 - Session cookies are HttpOnly, SameSite=Strict, and Secure on TLS or when
   `X-Forwarded-Proto: https` is present. CSRF tokens are bound to the session
   and required for cookie-authenticated state-changing requests.
+- With `auth.session_file` set, session records are stored in a `0600` file
+  owned by the service user, together with a token digest that invalidates all
+  persisted sessions when the login token changes. The raw session ID is never
+  stored.
 - Login attempts are rate-limited per source IP (5 failures per 5 minutes).
   No `X-Forwarded-For` header is trusted for this limit.
 - Tokens, cookies, CSRF values and Authorization headers are never logged.

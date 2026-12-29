@@ -57,6 +57,7 @@ type ServerConfig struct {
 type AuthConfig struct {
 	TokenFile       string   `yaml:"token_file"`
 	SessionDuration Duration `yaml:"session_duration"`
+	SessionFile     string   `yaml:"session_file"`
 }
 
 type FirewallConfig struct {
@@ -232,6 +233,9 @@ func (c Config) Validate() error {
 
 	if c.Auth.SessionDuration.Duration <= 0 {
 		add("auth.session_duration must be positive")
+	}
+	if c.Auth.SessionFile != "" && (!filepath.IsAbs(c.Auth.SessionFile) || strings.ContainsRune(c.Auth.SessionFile, 0)) {
+		add("auth.session_file must be an absolute path")
 	}
 	if c.Access.DefaultDuration.Duration <= 0 {
 		add("access.default_duration must be positive")
