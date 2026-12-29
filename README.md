@@ -76,9 +76,11 @@ containers.
    ```
 
 See `docs/deployment.md` for native nftables and firewalld setups, the
-anchored-slice drop-in, startup ordering and safe cutover. Example
-configurations live in `examples/`; the API is specified in
-`docs/openapi.yaml`.
+anchored-slice drop-in, startup ordering and safe cutover. If a workload stops
+starting after the drop-in is installed, remove the drop-in, reload the user
+manager and start the workload again; the recovery commands are in
+`docs/deployment.md`. Example configurations live in `examples/`; the API is
+specified in `docs/openapi.yaml`.
 
 ## CLI
 

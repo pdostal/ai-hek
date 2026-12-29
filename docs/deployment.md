@@ -142,7 +142,41 @@ web UI. Session cookies are marked `Secure` when the request is TLS or carries
 `X-Forwarded-Proto: https`. Set `server.listen` to localhost when using a local
 proxy.
 
-## 5. Upgrade, stop, uninstall
+## 5. Recovery: workload fails to start
+
+Install the workload drop-in only **after** `ai-hek.service` is active and the
+readiness marker exists:
+
+```sh
+ai-hek wait-ready --timeout=5s
+sudo systemctl status ai-hek.service
+```
+
+Installing or reloading a drop-in that changes `Slice=` or unit dependencies
+can stop an already-running unit; treat the cutover as a planned restart of
+the workload. Never install the drop-in while `ai-hek.service` is stopped: its
+`ExecStartPre=ai-hek wait-ready` will block the workload for 60 seconds and
+fail, and systemd may restart-loop it.
+
+If the workload fails to start or stops unexpectedly, run this on the host
+from an outside terminal (LAN SSH or console):
+
+```sh
+rm -f ~/.config/systemd/user/<workload-unit>.service.d/10-ai-hek.conf
+rmdir ~/.config/systemd/user/<workload-unit>.service.d 2>/dev/null || true
+systemctl --user daemon-reload
+systemctl --user reset-failed <workload-unit>.service
+systemctl --user start <workload-unit>.service
+systemctl --user status <workload-unit>.service --no-pager
+```
+
+This returns the unit to its original slice and removes the readiness gate.
+Also check `systemctl is-active ai-hek.service` and
+`journalctl -u ai-hek.service -n 50 --no-pager`. To turn ai-hek off completely,
+run `sudo systemctl disable --now ai-hek.service`; never disable firewalld or
+flush nftables to recover a workload.
+
+## 6. Upgrade, stop, uninstall
 
 - **Upgrade:** verify the downloaded release with `SHA256SUMS`, replace
   `/usr/local/bin/ai-hek`, then `systemctl restart ai-hek`. The old table stays
