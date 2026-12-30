@@ -3,7 +3,7 @@
 (function () {
   const $ = (id) => document.getElementById(id);
   const state = { status: null, targets: [], busy: false, timer: null };
-  const DURATIONS = [["default", "Default"], ["15m", "15m"], ["1h", "1h"], ["4h", "4h"], ["24h", "24h"], ["custom", "Custom"]];
+  const DURATIONS = [["default", "24h"], ["15m", "15m"], ["1h", "1h"], ["4h", "4h"], ["custom", "Custom"]];
 
   function cookie(name) {
     for (const part of document.cookie.split(";")) {
@@ -112,7 +112,12 @@
     btn.setAttribute("aria-pressed", iv.enabled ? "true" : "false");
     btn.title = iv.blocked ? (iv.blocked_reason || "Blocked until DNS resolves") : "";
     if (iv.enabled && !iv.effective) btn.textContent = "Internet: on (blocked)";
-    $("default-duration").textContent = "Default: " + st.default_duration;
+    const fw = st.firewall || {};
+    const wl = st.workload || {};
+    const backend = !fw.backend || fw.backend === "auto" ? "nftables" : fw.backend;
+    const unit = (wl.unit || "workload").replace(/\.service$/, "");
+    const container = unit + (wl.unit_in_slice ? " running" : " not running");
+    $("facts").textContent = "Firewall: " + backend + " · Container: " + container;
   }
 
   function durationControl() {

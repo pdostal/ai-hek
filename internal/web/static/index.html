@@ -3,14 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <title>ai-hek</title>
+  <meta name="color-scheme" content="light dark">
+  <title>AI Hek</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header>
-    <h1>ai-hek</h1>
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">🛡️</span>
+      <h1>AI Hek</h1>
+    </div>
     <button id="logout" class="btn ghost" type="button" hidden>Sign out</button>
   </header>
 
@@ -34,7 +37,7 @@
           <button id="internet-btn" class="btn" type="button"></button>
           <button id="lockall-btn" class="btn danger" type="button">Lock all</button>
         </div>
-        <p id="default-duration" class="meta"></p>
+        <p id="facts" class="meta facts"></p>
       </section>
 
       <section aria-labelledby="targets-title">

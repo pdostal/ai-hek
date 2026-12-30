@@ -13,7 +13,7 @@ Status: implementation started.
 
 ## Decisions
 
-- Public repository `pdostal/ai-hek`, `main` branch, Apache-2.0.
+- Public repository `pdostal/ai-hek`, `master` branch, Apache-2.0.
 - Dedicated table `inet ai_hek` is always the enforcement table, including when
   firewalld is active. Firewalld owns only `inet firewalld`.
 - Workload cgroup matching uses a persistent anchored slice because nftables

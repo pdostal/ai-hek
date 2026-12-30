@@ -1,18 +1,55 @@
 :root {
-  color-scheme: dark;
+  color-scheme: light dark;
   --bg: #0d1117;
   --panel: #151b23;
   --text: #f0f4f8;
   --muted: #a9b4c2;
   --line: #3a4656;
   --accent: #7cc4ff;
-  --ink: #062033;
+  --accent-ink: #062033;
+  --accent-soft: #102a3d;
+  --accent-line: #27506e;
+  --field-bg: #0b1016;
   --ok: #7ee2a8;
   --warn: #ffd166;
   --bad: #ff9b9b;
   --danger-bg: #4a1c1c;
+  --danger-ink: #ffe0e0;
+  --warn-bg: #2b2410;
+  --warn-ink: #ffe9b0;
+  --error-bg: #321414;
+  --error-ink: #ffd0d0;
   --focus: #ffe066;
+  --focus-ink: #111111;
+  --shadow: rgba(0, 0, 0, 0.35);
   font-size: 18px;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f4f7fb;
+    --panel: #ffffff;
+    --text: #182230;
+    --muted: #526173;
+    --line: #cbd6e2;
+    --accent: #075fb8;
+    --accent-ink: #ffffff;
+    --accent-soft: #e7f0fb;
+    --accent-line: #b9d3ef;
+    --field-bg: #ffffff;
+    --ok: #0f7a45;
+    --warn: #8a5a00;
+    --bad: #b42318;
+    --danger-bg: #fde8e6;
+    --danger-ink: #7a1b13;
+    --warn-bg: #fff6d6;
+    --warn-ink: #5c4300;
+    --error-bg: #fde8e6;
+    --error-ink: #7a1b13;
+    --focus: #b45309;
+    --focus-ink: #ffffff;
+    --shadow: rgba(24, 34, 48, 0.12);
+  }
 }
 
 * { box-sizing: border-box; }
@@ -27,7 +64,7 @@ body {
   position: absolute;
   left: -9999px;
   background: var(--focus);
-  color: #111;
+  color: var(--focus-ink);
   padding: 0.5rem 0.8rem;
   z-index: 10;
 }
@@ -35,13 +72,38 @@ body {
 
 header, main { width: min(100% - 2rem, 880px); margin: 0 auto; }
 header {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 1.2rem 0 0.8rem;
+  gap: 1rem;
+  padding: 1.25rem 0 0.95rem;
   border-bottom: 1px solid var(--line);
 }
-h1 { margin: 0; font-size: 1.7rem; letter-spacing: 0.02em; }
+header::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  width: 5rem;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.brand { display: flex; align-items: center; gap: 0.7rem; min-width: 0; }
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 2.55rem;
+  height: 2.55rem;
+  border-radius: 0.75rem;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  font-size: 1.5rem;
+  line-height: 1;
+  box-shadow: 0 4px 14px var(--shadow);
+}
+h1 { margin: 0; font-size: 1.8rem; font-weight: 800; letter-spacing: 0.01em; }
 h2 { margin: 1.4rem 0 0.7rem; font-size: 1.15rem; color: var(--muted); font-weight: 700; }
 main { padding-bottom: 4rem; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
@@ -53,13 +115,13 @@ a { color: var(--accent); }
   border: 2px solid var(--accent);
   border-radius: 8px;
   background: var(--accent);
-  color: var(--ink);
+  color: var(--accent-ink);
   font: inherit;
   font-weight: 700;
   cursor: pointer;
 }
 .btn.ghost { background: transparent; color: var(--accent); }
-.btn.danger { background: var(--danger-bg); border-color: var(--bad); color: #ffe0e0; }
+.btn.danger { background: var(--danger-bg); border-color: var(--bad); color: var(--danger-ink); }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
 input, select {
@@ -67,7 +129,7 @@ input, select {
   padding: 0.4rem 0.55rem;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: #0b1016;
+  background: var(--field-bg);
   color: var(--text);
   font: inherit;
 }
@@ -81,11 +143,11 @@ input[type="password"], input[type="text"] { width: 100%; }
   padding: 0.65rem 0.85rem;
   border: 1px solid var(--warn);
   border-radius: 8px;
-  background: #2b2410;
-  color: #ffe9b0;
+  background: var(--warn-bg);
+  color: var(--warn-ink);
   font-weight: 600;
 }
-.message.error { border-color: var(--bad); background: #321414; color: #ffd0d0; }
+.message.error { border-color: var(--bad); background: var(--error-bg); color: var(--error-ink); }
 
 .top { display: grid; gap: 0.7rem; padding: 1rem 0 0.2rem; }
 .top .buttons { display: flex; flex-wrap: wrap; gap: 0.6rem; }
@@ -94,6 +156,7 @@ input[type="password"], input[type="text"] { width: 100%; }
 .ready.no { color: var(--bad); }
 .ready .reason { color: var(--muted); font-weight: 400; }
 .meta { margin: 0; color: var(--muted); font-size: 0.9rem; overflow-wrap: anywhere; }
+.facts { font-variant-numeric: tabular-nums; }
 
 .target {
   padding: 0.9rem 0;

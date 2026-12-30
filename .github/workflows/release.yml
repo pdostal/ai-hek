@@ -3,7 +3,7 @@ name: Release
 on:
   push:
     branches:
-      - main
+      - master
   workflow_dispatch:
     inputs:
       bump:
@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-main
+  group: release-master
   cancel-in-progress: false
 
 jobs:

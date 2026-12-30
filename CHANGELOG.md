@@ -2,7 +2,14 @@
 
 All notable changes are documented here. The project uses semantic versioning;
 releases and binaries are published from GitHub Actions on successful pushes to
-`main`.
+`master`.
+
+## v0.1.6
+
+- Rename the default branch from `main` to `master` in workflows and docs.
+- Web UI: follow the browser's light/dark colour preference, refresh the
+  header with a brand mark, label the default duration `24h`, remove the
+  `Default: <duration>` line, and show firewall backend plus workload status.
 
 ## v0.1.5
 
