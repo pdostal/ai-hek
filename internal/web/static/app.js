@@ -2,7 +2,7 @@
 
 (function () {
   const $ = (id) => document.getElementById(id);
-  const state = { status: null, targets: [], busy: false, timer: null };
+  const state = { status: null, targets: [], busy: false, timer: null, lastLocked: {} };
   const DURATIONS = [["default", "24h"], ["15m", "15m"], ["1h", "1h"], ["4h", "4h"], ["custom", "Custom"]];
   const LOCKED_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5Zm-3 8V7a3 3 0 1 1 6 0v3H9Zm3 4a1.5 1.5 0 0 1 1 2.62V18a1 1 0 0 1-2 0v-1.38A1.5 1.5 0 0 1 12 14Z"/></svg>';
   const OPEN_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 2a5 5 0 0 0-5 5v1h2V7a3 3 0 1 1 6 0v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5Zm3 12a1.5 1.5 0 0 1 1 2.62V18a1 1 0 0 1-2 0v-1.38A1.5 1.5 0 0 1 15 14Z"/></svg>';
@@ -153,7 +153,7 @@
     }
   }
 
-  function targetRow(t) {
+  function targetRow(t, animate) {
     const row = el("article", "target");
     const head = el("div", "target-row");
     const info = el("div");
@@ -175,7 +175,9 @@
     controls.appendChild(dc.select);
     controls.appendChild(dc.custom);
     const hasIP = !!(t.resolved_ips && t.resolved_ips.length);
-    const toggle = el("button", "rocker " + (t.locked ? "is-locked" : "is-open"));
+    let rockerCls = "rocker " + (t.locked ? "is-locked" : "is-open");
+    if (animate) rockerCls += t.locked ? " animate-lock" : " animate-unlock";
+    const toggle = el("button", rockerCls);
     toggle.type = "button";
     toggle.disabled = t.locked && !hasIP;
     toggle.setAttribute("aria-pressed", t.locked ? "false" : "true");
@@ -204,7 +206,12 @@
     const box = $("targets");
     box.replaceChildren();
     $("no-targets").hidden = state.targets.length !== 0;
-    for (const t of state.targets) box.appendChild(targetRow(t));
+    for (const t of state.targets) {
+      const prev = state.lastLocked[t.id];
+      const animate = prev !== undefined && prev !== t.locked;
+      state.lastLocked[t.id] = t.locked;
+      box.appendChild(targetRow(t, animate));
+    }
   }
 
   function renderEvents(events) {
@@ -213,9 +220,14 @@
     if (!events.length) { list.appendChild(el("li", "", "None.")); return; }
     for (const e of events) {
       const t = new Date(e.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-      let text = t + " · " + e.type;
-      if (e.target) text += " " + e.target;
-      if (e.duration) text += " (" + e.duration + ")";
+      let text = t + " · ";
+      if (e.type === "internet") {
+        text += "Internet " + (/disabled/i.test(e.message || "") ? "disabled" : "enabled");
+      } else {
+        text += e.type;
+        if (e.target) text += " " + e.target;
+        if (e.duration) text += " (" + e.duration + ")";
+      }
       list.appendChild(el("li", "", text));
     }
   }
@@ -265,8 +277,7 @@
     $("internet-btn").addEventListener("click", async () => {
       if (!state.status) return;
       const enable = !state.status.internet.enabled;
-      if (!enable && !window.confirm("Disable internet?")) return;
-      await act(enable ? "Internet on." : "Internet off.", () =>
+      await act(enable ? "Internet enabled." : "Internet disabled.", () =>
         api("/api/v1/internet", { method: "PUT", body: { enabled: enable } }));
     });
     $("lockall-btn").addEventListener("click", async () => {

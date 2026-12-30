@@ -213,7 +213,24 @@ input[type="password"], input[type="text"] { width: 100%; }
 }
 .rocker.is-locked .rocker-knob { color: var(--bad); transform: translateX(0); }
 .rocker.is-open .rocker-knob { color: var(--ok); transform: translateX(32px); }
+.rocker.animate-lock .rocker-knob { animation: rocker-lock 0.32s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.rocker.animate-unlock .rocker-knob { animation: rocker-unlock 0.32s cubic-bezier(0.34, 1.56, 0.64, 1); }
 .rocker:disabled { opacity: 0.45; cursor: not-allowed; }
+
+@keyframes rocker-lock {
+  0% { transform: translateX(32px) scale(0.92); }
+  60% { transform: translateX(-2px) scale(1.06); }
+  100% { transform: translateX(0) scale(1); }
+}
+@keyframes rocker-unlock {
+  0% { transform: translateX(0) scale(0.92); }
+  60% { transform: translateX(35px) scale(1.06); }
+  100% { transform: translateX(32px) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rocker, .rocker-knob { transition: none; }
+  .rocker.animate-lock .rocker-knob, .rocker.animate-unlock .rocker-knob { animation: none; }
+}
 
 .events { list-style: none; margin: 0.2rem 0 0; padding: 0; font-size: 0.9rem; color: var(--muted); }
 .events li { padding: 0.2rem 0; overflow-wrap: anywhere; }

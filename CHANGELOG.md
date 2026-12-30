@@ -4,6 +4,14 @@ All notable changes are documented here. The project uses semantic versioning;
 releases and binaries are published from GitHub Actions on successful pushes to
 `master`.
 
+## v0.1.8
+
+- Animate the lock/unlock rocker when a grant changes.
+- Remove the disable-Internet confirmation popup, capitalise Internet in
+  audit/CLI text, and show explicit `Internet enabled` / `Internet disabled`
+  entries in the web activity log.
+- Use the header shield emoji as the favicon.
+
 ## v0.1.7
 
 - Do not block generic internet when a target hostname fails DNS; only

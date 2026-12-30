@@ -368,7 +368,7 @@ func cmdInternet(args []string) int {
 			state = "enabled but blocked (" + iv.BlockedReason + ")"
 		}
 	}
-	fmt.Printf("internet access %s\n", state)
+	fmt.Printf("Internet access %s\n", state)
 	return 0
 }
 

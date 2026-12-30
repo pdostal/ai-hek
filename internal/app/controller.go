@@ -644,7 +644,7 @@ func (c *Controller) SetInternet(ctx context.Context, enabled bool, actor string
 		c.log.Error("internet switch failed", "enabled", enabled, "error", err)
 		return InternetView{}, err
 	}
-	c.audit.Add(audit.Event{Type: "internet", Actor: actor, Message: fmt.Sprintf("internet access %s", map[bool]string{true: "enabled", false: "disabled"}[enabled])})
+	c.audit.Add(audit.Event{Type: "internet", Actor: actor, Message: map[bool]string{true: "Internet enabled", false: "Internet disabled"}[enabled]})
 	c.log.Info("internet switch changed", "enabled", enabled, "actor", actor)
 	return c.buildPolicyInternetLocked(c.now()), nil
 }
