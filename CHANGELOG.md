@@ -4,6 +4,15 @@ All notable changes are documented here. The project uses semantic versioning;
 releases and binaries are published from GitHub Actions on successful pushes to
 `master`.
 
+## v0.1.7
+
+- Do not block generic internet when a target hostname fails DNS; only
+  unresolved protected-network hostnames still fail closed. Resolved target
+  TTLs still cap the generic internet permit.
+- Web UI: merge firewall backend and workload status into the status line,
+  replace Lock/Unlock buttons with a fixed-width rocker toggle showing a
+  padlock, and stop printing Locked/Unlocked messages.
+
 ## v0.1.6
 
 - Rename the default branch from `main` to `master` in workflows and docs.

@@ -69,12 +69,14 @@
 - DNS-backed names are resolved with explicit TTL and failure states. Failed
   resolutions keep last-known addresses only until their validity expires.
   Obsolete addresses are removed on refresh. A target with no resolved
-  addresses cannot be unlocked. A protected or target hostname with no valid
-  addresses withholds generic internet access.
+  addresses cannot be unlocked. An unresolved target hostname only disables
+  that target and never blocks generic internet. A protected-network hostname
+  with no valid addresses withholds generic internet because its address
+  cannot be excluded from the generic permit yet.
 - The generic internet permission is itself a timed set. Its timeout is the
-  earliest DNS validity of protected and target names minus a safety margin.
-  If ai-hek dies, generic internet closes before those reserved entries can
-  expire. A restart rebuilds everything from current DNS.
+  earliest DNS validity of resolved protected and target names minus a safety
+  margin. If ai-hek dies, generic internet closes before those reserved
+  entries can expire. A restart rebuilds everything from current DNS.
 - DNS resolution failures for allowed-network hostnames simply grant no
   exception. No wildcard DNS rules are generated.
 - Single-label or below-`ndots` hostnames are expanded with the search domains

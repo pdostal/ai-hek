@@ -214,15 +214,10 @@ func TestLockdownKeepsInternetAndRollsBack(t *testing.T) {
 	}
 }
 
-func TestUnresolvedDNSFailsClosed(t *testing.T) {
+func TestUnresolvedTargetDoesNotBlockInternet(t *testing.T) {
 	cfg := config.Defaults()
 	cfg.Targets = []config.TargetConfig{{Name: "web", Addresses: []string{"api.example.net"}}}
-	ctrl, fw, now, ctx := testHarness(t, func(c *config.Config) { *c = cfg })
-	fw.mu.Lock()
-	fq := &fakeDNS{addrs: map[string][]netip.Addr{}}
-	fw.mu.Unlock()
-	_ = fq
-	// The harness DNS has valid addresses; force a DNS manager that fails.
+	ctrl, _, now, ctx := testHarness(t, func(c *config.Config) { *c = cfg })
 	bad := &fakeDNS{err: errors.New("resolver timeout")}
 	dm := dns.NewManager(dns.Config{RefreshInterval: time.Minute, QueryTimeout: time.Second, RespectTTL: true}, bad, func() time.Time { return *now }, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	dm.SetNames([]string{"api.example.net"})
@@ -232,15 +227,44 @@ func TestUnresolvedDNSFailsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	iv := ctrl.Internet(*now)
-	if iv.Enabled && (iv.Effective || !iv.Blocked || iv.BlockedReason == "") {
-		t.Fatalf("unresolved target DNS must block generic internet: %+v", iv)
+	if !iv.Enabled || !iv.Effective || iv.Blocked {
+		t.Fatalf("unresolved target must not block generic internet: %+v", iv)
+	}
+	if _, err := ctrl.Unlock(ctx, "web", nil, "test"); !errors.Is(err, ErrNoResolved) {
+		t.Fatalf("unlock unresolved target err=%v, want ErrNoResolved", err)
+	}
+}
+
+func TestUnresolvedDNSFailsClosed(t *testing.T) {
+	cfg := config.Defaults()
+	cfg.Network.ProtectedNetworks = append(cfg.Network.ProtectedNetworks, "protected.example.net")
+	cfg.Targets = []config.TargetConfig{{Name: "web", Addresses: []string{"api.example.net"}}}
+	ctrl, _, now, ctx := testHarness(t, func(c *config.Config) { *c = cfg })
+	// The harness DNS has valid addresses; force a DNS manager that fails.
+	bad := &fakeDNS{err: errors.New("resolver timeout")}
+	dm := dns.NewManager(dns.Config{RefreshInterval: time.Minute, QueryTimeout: time.Second, RespectTTL: true}, bad, func() time.Time { return *now }, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	dm.SetNames([]string{"api.example.net", "protected.example.net"})
+	dm.RefreshAll(ctx)
+	ctrl.dns = dm
+	if err := ctrl.applyLocked(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	iv := ctrl.Internet(*now)
+	if iv.Enabled && (iv.Effective || !iv.Blocked || !strings.Contains(iv.BlockedReason, "protected.example.net")) {
+		t.Fatalf("unresolved protected DNS must block generic internet: %+v", iv)
+	}
+	if strings.Contains(iv.BlockedReason, "api.example.net") {
+		t.Fatalf("unresolved target name must not appear in block reason: %+v", iv)
 	}
 	if _, err := ctrl.Unlock(ctx, "web", nil, "test"); !errors.Is(err, ErrNoResolved) {
 		t.Fatalf("unlock unresolved target err=%v, want ErrNoResolved", err)
 	}
 	// A dead DNS after previous success retains addresses only until TTL expiry.
 	bad.err = nil
-	bad.addrs = map[string][]netip.Addr{"api.example.net": {netip.MustParseAddr("192.0.2.77")}}
+	bad.addrs = map[string][]netip.Addr{
+		"api.example.net":       {netip.MustParseAddr("192.0.2.77")},
+		"protected.example.net": {netip.MustParseAddr("192.0.2.88")},
+	}
 	dm.RefreshAll(ctx)
 	if !ctrl.Internet(*now).Effective {
 		t.Fatalf("internet should recover after DNS resolves: %+v", ctrl.Internet(*now))

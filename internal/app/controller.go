@@ -290,18 +290,22 @@ func timedFromAddrs(addrs []dns.AddrTTL) (v4, v6 []firewall.TimedPrefix) {
 }
 
 // internetDecisionLocked computes whether generic internet is effective and
-// when its kernel permit must expire. DNS-backed reserved names (protected and
-// targets) withhold internet until they have valid addresses.
+// when its kernel permit must expire. Unresolved protected-network names
+// withhold internet because generic access cannot exclude them yet; an
+// unresolved target only disables that target. Resolved names of both kinds
+// cap the permit lifetime so a dead daemon fails closed.
 func (c *Controller) internetDecisionLocked(now time.Time) (effective bool, permitUntil time.Time, reason string) {
 	if !c.internet {
 		return false, time.Time{}, ""
 	}
 	var missing []string
 	var minValidity time.Time
-	consider := func(name string) {
+	consider := func(name string, required bool) {
 		v4, v6 := c.dns.ValidAddrs(name, now)
 		if len(v4)+len(v6) == 0 {
-			missing = append(missing, name)
+			if required {
+				missing = append(missing, name)
+			}
 			return
 		}
 		for _, a := range append(append([]dns.AddrTTL(nil), v4...), v6...) {
@@ -311,11 +315,11 @@ func (c *Controller) internetDecisionLocked(now time.Time) (effective bool, perm
 		}
 	}
 	for _, n := range c.catalog.Protected.Hostnames {
-		consider(n)
+		consider(n, true)
 	}
 	for _, t := range c.catalog.Targets {
 		for _, n := range t.Hostnames {
-			consider(n)
+			consider(n, false)
 		}
 	}
 	if len(missing) > 0 {

@@ -4,6 +4,8 @@
   const $ = (id) => document.getElementById(id);
   const state = { status: null, targets: [], busy: false, timer: null };
   const DURATIONS = [["default", "24h"], ["15m", "15m"], ["1h", "1h"], ["4h", "4h"], ["custom", "Custom"]];
+  const LOCKED_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5Zm-3 8V7a3 3 0 1 1 6 0v3H9Zm3 4a1.5 1.5 0 0 1 1 2.62V18a1 1 0 0 1-2 0v-1.38A1.5 1.5 0 0 1 12 14Z"/></svg>';
+  const OPEN_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 2a5 5 0 0 0-5 5v1h2V7a3 3 0 1 1 6 0v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5Zm3 12a1.5 1.5 0 0 1 1 2.62V18a1 1 0 0 1-2 0v-1.38A1.5 1.5 0 0 1 15 14Z"/></svg>';
 
   function cookie(name) {
     for (const part of document.cookie.split(";")) {
@@ -97,15 +99,11 @@
   function renderStatus() {
     const st = state.status;
     const ready = $("ready");
+    ready.className = "ready";
     ready.replaceChildren();
-    if (st.ready) {
-      ready.className = "ready ok";
-      ready.textContent = "Ready";
-    } else {
-      ready.className = "ready no";
-      ready.appendChild(document.createTextNode("Not ready"));
-      if (st.ready_reason) ready.appendChild(el("span", "reason", " — " + st.ready_reason));
-    }
+    const stateEl = el("strong", "state " + (st.ready ? "ok" : "no"), st.ready ? "Ready" : "Not ready");
+    ready.appendChild(stateEl);
+    if (!st.ready && st.ready_reason) ready.appendChild(el("span", "reason", " — " + st.ready_reason));
     const iv = st.internet;
     const btn = $("internet-btn");
     btn.textContent = iv.enabled ? "Internet: on" : "Internet: off";
@@ -116,8 +114,11 @@
     const wl = st.workload || {};
     const backend = !fw.backend || fw.backend === "auto" ? "nftables" : fw.backend;
     const unit = (wl.unit || "workload").replace(/\.service$/, "");
-    const container = unit + (wl.unit_in_slice ? " running" : " not running");
-    $("facts").textContent = "Firewall: " + backend + " · Container: " + container;
+    ready.appendChild(document.createTextNode(" · Firewall: "));
+    ready.appendChild(el("strong", "", backend));
+    ready.appendChild(document.createTextNode(" · Container: "));
+    ready.appendChild(el("strong", "", unit));
+    ready.appendChild(document.createTextNode(wl.unit_in_slice ? " running" : " not running"));
   }
 
   function durationControl() {
@@ -160,7 +161,9 @@
 
     const ports = (t.ports && t.ports.length) ? t.ports.join(", ") : "all ports";
     const ips = (t.resolved_ips && t.resolved_ips.length) ? t.resolved_ips.join(", ") : "no resolved address";
-    info.appendChild(el("p", "meta", ports + " · " + ips));
+    let meta = ports + " · " + ips;
+    if (!t.locked) meta += " · " + remainingText(t.remaining_seconds) + " left";
+    info.appendChild(el("p", "meta", meta));
     if (t.dns && t.dns.length) {
       const dns = t.dns.map((d) => d.name + ": " + d.ipv4.status + "/" + d.ipv6.status).join(" · ");
       info.appendChild(el("p", "meta", "DNS " + dns));
@@ -168,31 +171,30 @@
     head.appendChild(info);
 
     const controls = el("div", "target-controls");
-    if (!t.locked) {
-      controls.appendChild(el("span", "badge open", "Unlocked · " + remainingText(t.remaining_seconds)));
-      const lock = el("button", "btn", "Lock");
-      lock.type = "button";
-      lock.addEventListener("click", () => act("Locked " + t.name + ".", () =>
-        api("/api/v1/targets/" + encodeURIComponent(t.id) + "/lock", { method: "POST", body: {} })));
-      controls.appendChild(lock);
-    } else {
-      controls.appendChild(el("span", "badge locked", "Locked"));
-      const dc = durationControl();
-      controls.appendChild(dc.select);
-      controls.appendChild(dc.custom);
-      const unlock = el("button", "btn primary", "Unlock");
-      unlock.type = "button";
-      unlock.disabled = !(t.resolved_ips && t.resolved_ips.length);
-      if (unlock.disabled) unlock.title = "No resolved address";
-      unlock.addEventListener("click", () => {
-        const value = dc.value();
-        if (value === "custom" && !dc.value()) { message("Enter duration.", true); return; }
-        const body = (value === "default" || value === "") ? {} : { duration: value };
-        act("Unlocked " + t.name + ".", () =>
-          api("/api/v1/targets/" + encodeURIComponent(t.id) + "/unlock", { method: "POST", body }));
-      });
-      controls.appendChild(unlock);
-    }
+    const dc = durationControl();
+    controls.appendChild(dc.select);
+    controls.appendChild(dc.custom);
+    const hasIP = !!(t.resolved_ips && t.resolved_ips.length);
+    const toggle = el("button", "rocker " + (t.locked ? "is-locked" : "is-open"));
+    toggle.type = "button";
+    toggle.disabled = t.locked && !hasIP;
+    toggle.setAttribute("aria-pressed", t.locked ? "false" : "true");
+    toggle.setAttribute("aria-label", (t.locked ? "Unlock " : "Lock ") + t.name);
+    toggle.title = toggle.disabled ? "No resolved address" : (t.locked ? "Unlock" : "Lock");
+    const knob = el("span", "rocker-knob");
+    knob.innerHTML = t.locked ? LOCKED_ICON : OPEN_ICON;
+    toggle.appendChild(knob);
+    toggle.addEventListener("click", () => {
+      if (!t.locked) {
+        act("", () => api("/api/v1/targets/" + encodeURIComponent(t.id) + "/lock", { method: "POST", body: {} }));
+        return;
+      }
+      const value = dc.value();
+      if (value === "custom" && !dc.value()) { message("Enter duration.", true); return; }
+      const body = (value === "default" || value === "") ? {} : { duration: value };
+      act("", () => api("/api/v1/targets/" + encodeURIComponent(t.id) + "/unlock", { method: "POST", body }));
+    });
+    controls.appendChild(toggle);
     head.appendChild(controls);
     row.appendChild(head);
     return row;
