@@ -27,6 +27,9 @@ proxy, VPN or authentication gateway.
 - DNS is always allowed when enabled, as is ICMP/ICMPv6. A global internet
   switch controls generic internet access and resets to its configured default
   when `ai-hek` restarts. Grants are never restored after a restart.
+- DNS names use TTL-aware A/AAAA resolution with search-domain expansion. An
+  unresolved target only disables that target; an unresolved protected-network
+  hostname withholds generic internet until it resolves.
 - Firewalld is left alone. When it is active, `ai-hek` uses its own nftables
   table alongside firewalld's and never reloads, flushes or edits firewalld.
 
@@ -51,10 +54,15 @@ containers.
    ```sh
    useradd --system --no-create-home --shell /usr/sbin/nologin ai-hek
    install -d -o root -g ai-hek -m 0750 /etc/ai-hek
-   install -d -o root -g root -m 0755 /run/ai-hek
    cp config.example.yaml /etc/ai-hek/config.yaml
    chmod 0644 /etc/ai-hek/config.yaml
    ```
+
+   The shipped systemd unit creates `/run/ai-hek` and `/var/lib/ai-hek`
+   automatically through `RuntimeDirectory=` and `StateDirectory=`. The
+   example configuration stores persistent web sessions in
+   `/var/lib/ai-hek/sessions.json`; set `auth.session_file` to an empty value
+   or another path if you want memory-only or custom session storage.
 
 4. Generate a token and store it where only `root` and the `ai-hek` service can
    read it:
@@ -65,8 +73,8 @@ containers.
    chmod 0640 /etc/ai-hek/token
    ```
 
-5. Install the systemd unit and the workload anchor from `examples/`, edit the
-   unit and configuration for your host, then:
+5. Install the unit from `systemd/ai-hek.service` and the workload anchor from
+   `examples/systemd/`, edit the unit and configuration for your host, then:
 
    ```sh
    systemd-analyze verify systemd/ai-hek.service
@@ -106,6 +114,31 @@ Client commands read the server URL and token from `AI_HEK_URL` and
 configuration. Environment variables `AI_HEK_CONFIG`, `AI_HEK_LISTEN`,
 `AI_HEK_LOG_LEVEL` and `AI_HEK_TOKEN` are supported.
 
+## Web UI
+
+The service embeds a minimal web interface at `/`; no external assets are
+loaded. Sign in with the administrator token to receive an HttpOnly session
+cookie and CSRF token. With `auth.session_file` configured, logins survive
+service restarts; logout, reaching `session_duration`, or changing the login
+token invalidates them. The session file is written atomically with mode
+`0600`, contains hashed session IDs and CSRF records, never the raw session ID,
+and is bound to a digest of the login token.
+
+The page follows the browser's light/dark colour preference and shows:
+
+- A combined status line: **Ready** (green) or **Not ready** (red), the
+  firewall backend (`nftables`), and the workload unit state (`running` or
+  `not running`).
+- **Internet** toggle and **Lock all** controls.
+- Target rows with ports, resolved addresses, per-target DNS status, remaining
+  grant time, a duration selector whose default option is labelled `24h`, and
+  a fixed-width padlock rocker that slides between locked and unlocked states.
+- An always-visible **Activity** log, including explicit `Internet enabled` and
+  `Internet disabled` entries.
+
+Errors appear as clear single-line messages above the controls. The header
+uses a `🛡️` brand mark that is also served as the favicon.
+
 ## Security model and limitations
 
 - Unrestricted internet access allows exfiltration through any allowed channel.
@@ -115,6 +148,9 @@ configuration. Environment variables `AI_HEK_CONFIG`, `AI_HEK_LISTEN`,
 - IP-based filtering cannot guarantee application-level hostname isolation.
   Shared IPs, CDNs, DNS rebinding and changing DNS answers are documented
   limitations; see `docs/security.md`.
+- An unresolved target hostname disables only that target. An unresolved
+  protected-network hostname withholds generic internet until it resolves,
+  because generic access cannot exclude an unknown address.
 - The workload must run inside the anchored slice. Processes outside it, host
   networking containers, and anything started before the baseline was installed
   are not covered.
@@ -122,6 +158,8 @@ configuration. Environment variables `AI_HEK_CONFIG`, `AI_HEK_LISTEN`,
   detects the drift, fails readiness and restores the table.
 
 ## Development
+
+Go 1.26 or newer is required.
 
 ```sh
 gofmt -l .

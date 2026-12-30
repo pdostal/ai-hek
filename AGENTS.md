@@ -15,8 +15,8 @@ nftables `socket cgroupv2` matching in the host output hook.
 - `internal/access`: target model, duration precedence, active grants.
 - `internal/firewall`: desired-state model and nftables renderer/apply/readback.
 - `internal/app`: serialised state changes, reconcile loop, audit events.
-- `internal/auth`: token comparison, sessions, CSRF, login rate limiting.
-- `internal/api`, `internal/web`: REST API v1 and embedded accessible UI.
+- `internal/auth`: token comparison, memory or token-bound persisted sessions, CSRF, login rate limiting.
+- `internal/api`, `internal/web`: REST API v1 and embedded accessible light/dark UI.
 - `cmd/ai-hek`: `serve`, CLI client, `check-config`, `doctor`, `generate-token`.
 
 ## Non-negotiable security rules
@@ -27,7 +27,8 @@ nftables `socket cgroupv2` matching in the host output hook.
 - Never disable a grant without atomic kernel success; never report success
   before the firewall transaction and readback succeed.
 - Grants are memory state plus kernel timeouts only. Never persist or restore
-  temporary grants.
+  temporary grants. Only web sessions may persist, optionally via
+  `auth.session_file`, stored `0600` and bound to the token digest.
 - All mutations go through the single reconcile loop in `internal/app`.
 - No shell invocation with untrusted strings. `nft` is invoked directly with a
   generated script on stdin and a fixed argument vector.
@@ -51,7 +52,7 @@ inside it.
 
 ## Conventions
 
-- Go 1.25+, standard library by default, minimal dependencies (`yaml.v3`,
+- Go 1.26+, standard library by default, minimal dependencies (`yaml.v3`,
   `miekg/dns`).
 - Apache-2.0. Commits are incremental and release-worthy.
 - Release versions: default patch bump; `Release: minor` or `Release: major`

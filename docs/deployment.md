@@ -42,6 +42,12 @@ the kernel, and the last apply succeeded. Client commands (`ai-hek status`,
 `AI_HEK_URL` (default derived from `server.listen`) and `AI_HEK_TOKEN` or
 `auth.token_file`. They never edit firewall state directly.
 
+The shipped unit uses `RuntimeDirectory=ai-hek` and `StateDirectory=ai-hek`,
+which create `/run/ai-hek` (mode 0755) and `/var/lib/ai-hek` (mode 0700) owned
+by the service user. `/run/ai-hek/ready` is the readiness marker; the example
+configuration keeps persistent web sessions in
+`/var/lib/ai-hek/sessions.json`.
+
 ## 2. Anchor the workload cgroup
 
 nftables `socket cgroupv2` rules resolve the cgroup path to a numeric cgroup ID
@@ -143,9 +149,30 @@ web UI. Session cookies are marked `Secure` when the request is TLS or carries
 proxy. Set `auth.session_file` (for example `/var/lib/ai-hek/sessions.json`)
 to keep logins across service restarts; the shipped unit provides
 `/var/lib/ai-hek` via `StateDirectory=ai-hek`. Leave it empty for memory-only
-sessions.
+sessions. Persisted sessions are stored `0600`, bound to a digest of the login
+token, and invalidated by logout or token rotation.
 
-## LAN access to the web UI and API
+### Web UI
+
+The embedded UI is served at `/` and uses no external assets. It includes:
+
+- Token sign-in, then a combined readiness/status line with **Ready** or
+  **Not ready**, the firewall backend, and the workload unit state.
+- **Internet** toggle and **Lock all** actions.
+- Target rows with ports, resolved addresses, per-target DNS status, remaining
+  grant time, a duration picker whose default option is labelled `24h`, and a
+  fixed-width animated padlock rocker to lock or unlock. Unresolved targets
+  have the rocker disabled and cannot be unlocked.
+- An always-visible Activity log; Internet toggles are recorded as
+  `Internet enabled` or `Internet disabled`.
+- Light/dark colours that follow the browser's `prefers-color-scheme`, and a
+  `🛡️` header mark also served as `/static/favicon.svg`.
+
+The page reflects live state; there is no separate save step. Unresolved
+target DNS only disables that target row and does not affect generic internet.
+Unresolved protected-network DNS still withholds generic internet.
+
+## 5. LAN access to the web UI and API
 
 By default the API listens only on `127.0.0.1:8080`. To use the UI from other
 machines on a trusted LAN, set `server.listen: "0.0.0.0:8080"` and open the
@@ -213,9 +240,10 @@ flush nftables to recover a workload.
   cleared. The kernel table remains, so protected networks and target
   reservations survive the daemon being stopped.
 - **Crash:** the last applied table remains; grant elements expire via kernel
-  timeouts. Generic internet permission expires before DNS-backed reserved
-  entries do, so a dead daemon fails closed when DNS-backed targets or
-  protected names exist.
+  timeouts. Generic internet permission is capped by the earliest resolved
+  protected/target DNS validity, so a dead daemon fails closed when resolved
+  DNS-backed targets or protected names exist. An unresolved target alone does
+  not withhold internet.
 - **Uninstall:** stop and disable the service first, remove the unit and
   drop-ins, then remove only the ai-hek table as root: `nft delete table inet
   ai_hek`. Never flush the full ruleset.

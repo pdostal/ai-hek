@@ -20,9 +20,12 @@ rules without touching the host ruleset. CI runs it on `ubuntu-latest` with
 `nftables` installed.
 
 Unit coverage includes strict configuration validation, duration precedence,
-IPv4/IPv6/CIDR parsing, target locking and rollback, lockdown, DNS TTL expiry
-and stale retention, CNAME following with a local DNS server, auth/session/CSRF
-and rate-limit behaviour, API authentication and error paths, concurrent state
+IPv4/IPv6/CIDR parsing, target locking and rollback, lockdown, target/precedence
+rules inside protected and allowed networks, DNS TTL expiry and stale
+retention, search-domain expansion, CNAME following with a local DNS server,
+unresolved-target vs unresolved-protected-network internet behaviour,
+persistent sessions across restart and token rotation, auth/session/CSRF and
+rate-limit behaviour, API authentication and error paths, concurrent state
 mutations (race job), and nftables script rendering.
 
 ## Host E2E verification (privileged, isolated probe slice)
@@ -51,11 +54,20 @@ Observed results:
   ~1.2 MB drained (from 6.5 MB to 7.68 MB, then unchanged), while curl stayed
   blocked until its timeout. This is the conntrack-label return-path check in
   action, not just an allowlist removal.
-- DNS-backed targets with no valid answer withhold generic internet; the
-  controller and DNS unit tests cover stale retention and recovery.
+- An unresolved target with no valid answer disabled only that target; an
+  unresolved protected-network hostname withheld generic internet. The
+  controller and DNS unit tests cover both paths plus stale retention and
+  recovery.
 - Clean stop left the baseline table with internet off and grants cleared.
 - A host-side dead-man timer deleted only `table inet ai_hek` if a probe ran too
   long.
+
+Subsequent live verification on the deployed host covered the newer behaviour:
+unlocking a target inside a protected-network `/32` took precedence over the
+protected drop; single-label target resolution used the resolver search domain;
+web login sessions survived a service restart; persisted logout stayed logged
+out; and served UI assets include light/dark `prefers-color-scheme` rules and
+the favicon.
 
 Not executed on the production host during development:
 

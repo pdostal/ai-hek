@@ -1,15 +1,15 @@
 # Development plan
 
-Status: implementation started.
+Status: implemented and deployed.
 
 - [x] Phase 1: repository, license, docs, CI skeleton, Dependabot, gitleaks.
-- [ ] Phase 2: anchored-slice and Pasta feasibility on the real host; nftables
+- [x] Phase 2: anchored-slice and Pasta feasibility on the real host; nftables
   renderer and kernel tests.
-- [ ] Phase 3: firewall policy, internet switch, grants, timeouts and hard
+- [x] Phase 3: firewall policy, internet switch, grants, timeouts and hard
   revocation.
-- [ ] Phase 4: config, DNS, access manager, auth, API, audit, diagnostics.
-- [ ] Phase 5: embedded web UI, CLI, Home Assistant and deployment docs.
-- [ ] Phase 6: release workflow, artifacts, host deployment and guarded cutover.
+- [x] Phase 4: config, DNS, access manager, auth, API, audit, diagnostics.
+- [x] Phase 5: embedded web UI, CLI, Home Assistant and deployment docs.
+- [x] Phase 6: release workflow, artifacts, host deployment and guarded cutover.
 
 ## Decisions
 
@@ -21,9 +21,14 @@ Status: implementation started.
 - Configured targets are reserved from generic internet access. Unlocking a
   target is the only way to reach it.
 - Grants and DNS-derived entries have kernel timeouts. Generic internet
-  permission is capped by the earliest protected/target DNS expiry so a dead
-  daemon fails closed.
+  permission is capped by the earliest resolved protected/target DNS expiry so
+  a dead daemon fails closed. Unresolved protected-network names withhold
+  generic internet; unresolved target names disable only that target.
 - Allowed flows carry a conntrack label; outbound and return traffic are both
   re-checked against current permissions.
+- Web login sessions optionally persist across restarts via `auth.session_file`
+  (`0600`, bound to the token digest); grants never persist.
+- Embedded web UI follows the browser light/dark preference, uses a fixed-width
+  animated padlock rocker and an always-visible activity log.
 - No local hostnames in the repository; real host configuration lives only on
   the host.

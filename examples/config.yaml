@@ -39,8 +39,9 @@ network:
     - fe80::/10
     - "::1/128"
     # Hostnames are also accepted here; unresolved protected names withhold
-    # generic internet access. Targets may sit inside protected or allowed
-    # networks: a locked target stays blocked, an unlocked target wins.
+    # generic internet access. An unresolved target only disables that target.
+    # Targets may sit inside protected or allowed networks: a locked target
+    # stays blocked, an unlocked target wins.
   allowed_networks: []
 access:
   default_duration: 24h

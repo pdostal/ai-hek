@@ -40,6 +40,9 @@ paths:
   /api/v1/session:
     post:
       summary: Exchange the administrator token for a browser session
+      description: |
+        Sessions persist across service restarts when auth.session_file is
+        configured. They are invalidated by logout, expiry, or token rotation.
       security: []
       requestBody:
         required: true
@@ -268,11 +271,13 @@ components:
             unit_cgroup: { type: string }
             cgroup_level: { type: integer }
             anchor_ok: { type: boolean }
-            unit_in_slice: { type: boolean }
+            unit_in_slice: { type: boolean, description: Workload cgroup exists inside the anchor slice }
         firewall:
           type: object
           properties:
-            backend: { type: string }
+            backend:
+              type: string
+              description: Configured backend name; enforcement always uses inet ai_hek via nftables
             table: { type: string }
             table_present: { type: boolean }
             managed_by_us: { type: boolean }
@@ -287,7 +292,7 @@ components:
         enabled: { type: boolean, description: Manually selected switch state }
         default: { type: boolean, description: Configured default restored on restart }
         effective: { type: boolean, description: Whether generic internet is actually permitted now }
-        blocked: { type: boolean, description: Switch is on but withheld (e.g. unresolved reserved DNS) }
+        blocked: { type: boolean, description: Switch is on but withheld (e.g. unresolved protected-network DNS) }
         blocked_reason: { type: string }
     Target:
       type: object

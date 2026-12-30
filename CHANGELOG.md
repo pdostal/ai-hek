@@ -4,6 +4,12 @@ All notable changes are documented here. The project uses semantic versioning;
 releases and binaries are published from GitHub Actions on successful pushes to
 `master`.
 
+## v0.1.9
+
+- Update README and docs to match the deployed behaviour: web UI features,
+  persistent sessions, target precedence and DNS failure handling, and the
+  `master` branch. Complete the development plan and release history entries.
+
 ## v0.1.8
 
 - Animate the lock/unlock rocker when a grant changes.
@@ -52,7 +58,15 @@ releases and binaries are published from GitHub Actions on successful pushes to
   the target/global default duration unless a preset or custom duration is
   chosen, and unresolved targets show why before a 422 can happen.
 
-## v0.1.0 (unreleased)
+## v0.1.3
+
+- Use a generic single-label hostname fixture in DNS resolver tests.
+
+## v0.1.1
+
+- Fix the release workflow so the tag can be pushed from the build job.
+
+## v0.1.0
 
 - Initial ai-hek controller: native nftables table `inet ai_hek`, anchored
   systemd slice matching via `socket cgroupv2`, default-deny policy, permanent
