@@ -92,11 +92,13 @@ specified in `docs/openapi.yaml`.
 
 ## CLI
 
-`ai-hek serve` runs the daemon. Every other management command talks to the
-running service over its authenticated REST API and never edits firewall state
-directly.
+`ai-hek server` runs the daemon. Running `ai-hek` with no arguments opens the
+interactive TUI when stdin/stdout is a terminal (otherwise it prints usage).
+Every other management command talks to the running service over its
+authenticated REST API and never edits firewall state directly.
 
 ```sh
+ai-hek server --config /etc/ai-hek/config.yaml
 ai-hek check-config --config /etc/ai-hek/config.yaml
 ai-hek doctor --config /etc/ai-hek/config.yaml
 ai-hek status
@@ -113,6 +115,36 @@ Client commands read the server URL and token from `AI_HEK_URL` and
 `AI_HEK_TOKEN`, falling back to `server.listen` and `auth.token_file` in the
 configuration. Environment variables `AI_HEK_CONFIG`, `AI_HEK_LISTEN`,
 `AI_HEK_LOG_LEVEL` and `AI_HEK_TOKEN` are supported.
+
+## TUI
+
+Run `ai-hek` with no arguments for a minimal terminal interface that needs no
+sudo and does not read `/etc/ai-hek`. It connects to `--url` or `AI_HEK_URL`
+(default `http://127.0.0.1:8080`; `https://` is supported with normal
+certificate verification) and authenticates with `AI_HEK_TOKEN` or
+`--token-file` (default `$XDG_CONFIG_HOME/ai-hek/token`, usually
+`~/.config/ai-hek/token`).
+
+```sh
+install -m 0600 /etc/ai-hek/token ~/.config/ai-hek/token   # or copy your own token
+ai-hek --url http://127.0.0.1:8080
+```
+
+Keys:
+- type to filter targets (matches name, description, addresses, resolved IPs
+  and ports); Backspace deletes, Esc clears.
+- Up/Down and PageUp/PageDown select a target.
+- Left/Right cycle the unlock duration: `default` → `15m` → `1h` → `4h` →
+  `24h`. `default` sends no duration, so target/global defaults apply.
+- Space locks the selected target or unlocks it with the selected duration.
+- Ctrl+T toggles Internet; Ctrl+L locks all targets.
+- `q` or Ctrl+C quits and restores the terminal.
+
+The status line shows readiness, firewall backend, workload state and Internet
+state; a message line reports action results/errors. The legend wraps on narrow
+terminals and stays on one line when the terminal is wide enough. Colours use
+the terminal's own foreground/background and standard ANSI colours, so it works
+on dark and light themes; `NO_COLOR=1` disables styling.
 
 ## Web UI
 

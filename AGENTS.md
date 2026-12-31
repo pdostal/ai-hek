@@ -17,7 +17,8 @@ nftables `socket cgroupv2` matching in the host output hook.
 - `internal/app`: serialised state changes, reconcile loop, audit events.
 - `internal/auth`: token comparison, memory or token-bound persisted sessions, CSRF, login rate limiting.
 - `internal/api`, `internal/web`: REST API v1 and embedded accessible light/dark UI.
-- `cmd/ai-hek`: `serve`, CLI client, `check-config`, `doctor`, `generate-token`.
+- `internal/tui`: minimal terminal UI (filtering, duration arrows, lock/unlock, Internet, lockdown, adaptive ANSI colours).
+- `cmd/ai-hek`: `server`, bare `ai-hek` TUI launcher, CLI client, `check-config`, `doctor`, `generate-token`.
 
 ## Non-negotiable security rules
 

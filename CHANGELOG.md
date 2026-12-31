@@ -4,6 +4,17 @@ All notable changes are documented here. The project uses semantic versioning;
 releases and binaries are published from GitHub Actions on successful pushes to
 `master`.
 
+## v0.1.10
+
+- Add a minimal no-sudo TUI launched by bare `ai-hek`: type-to-filter targets,
+  arrow selection, Left/Right duration cycling (default sends no duration),
+  Space lock/unlock, Ctrl+T Internet toggle, Ctrl+L lockdown, adaptive
+  light/dark ANSI colours and a wrapping key legend.
+- TUI connects via plain HTTP or HTTPS and reads `AI_HEK_TOKEN`, `--token-file`
+  or `$XDG_CONFIG_HOME/ai-hek/token`; `AI_HEK_URL`/`--url` select the server.
+- Rename the daemon command from `ai-hek serve` to `ai-hek server` and update
+  the shipped unit and docs.
+
 ## v0.1.9
 
 - Update README and docs to match the deployed behaviour: web UI features,

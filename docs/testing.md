@@ -25,8 +25,10 @@ rules inside protected and allowed networks, DNS TTL expiry and stale
 retention, search-domain expansion, CNAME following with a local DNS server,
 unresolved-target vs unresolved-protected-network internet behaviour,
 persistent sessions across restart and token rotation, auth/session/CSRF and
-rate-limit behaviour, API authentication and error paths, concurrent state
-mutations (race job), and nftables script rendering.
+rate-limit behaviour, API authentication and error paths, TUI filtering,
+selection, duration cycling, key decoding, rendering/wrapping and HTTP/HTTPS
+API client behaviour, concurrent state mutations (race job), and nftables
+script rendering.
 
 ## Host E2E verification (privileged, isolated probe slice)
 

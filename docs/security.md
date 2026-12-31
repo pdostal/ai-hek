@@ -55,6 +55,8 @@
   owned by the service user, together with a token digest that invalidates all
   persisted sessions when the login token changes. The raw session ID is never
   stored.
+- The optional TUI uses the same bearer token auth and reads `AI_HEK_TOKEN` or
+  a user-owned token file; it needs no root privileges.
 - Login attempts are rate-limited per source IP (5 failures per 5 minutes).
   No `X-Forwarded-For` header is trusted for this limit.
 - Tokens, cookies, CSRF values and Authorization headers are never logged.

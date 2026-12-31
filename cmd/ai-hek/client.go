@@ -56,6 +56,10 @@ type apiErrorBody struct {
 }
 
 func (c *apiClient) do(method, path string, body any, out any) error {
+	return c.doContext(context.Background(), method, path, body, out)
+}
+
+func (c *apiClient) doContext(ctx context.Context, method, path string, body any, out any) error {
 	var reader io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
@@ -66,7 +70,7 @@ func (c *apiClient) do(method, path string, body any, out any) error {
 	} else if method == http.MethodPost || method == http.MethodPut {
 		reader = strings.NewReader("{}")
 	}
-	req, err := http.NewRequestWithContext(context.Background(), method, c.base+path, reader)
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, reader)
 	if err != nil {
 		return err
 	}
@@ -389,7 +393,7 @@ func cmdCheckConfig(args []string) int {
 	fmt.Printf("firewall backend: %s\n", cfg.Firewall.Backend)
 	fmt.Printf("targets: %d, default duration: %s, internet default: %t\n", len(cfg.Targets), config.FormatDuration(cfg.Access.DefaultDuration.Duration), cfg.Network.InternetEnabled)
 	if os.Getenv("AI_HEK_TOKEN") == "" && cfg.Auth.TokenFile == "" {
-		fmt.Fprintln(os.Stderr, "warning: no token configured (set AI_HEK_TOKEN or auth.token_file) — serve will refuse to start")
+		fmt.Fprintln(os.Stderr, "warning: no token configured (set AI_HEK_TOKEN or auth.token_file) — server will refuse to start")
 	}
 	return 0
 }

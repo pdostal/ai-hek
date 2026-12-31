@@ -30,5 +30,9 @@ Status: implemented and deployed.
   (`0600`, bound to the token digest); grants never persist.
 - Embedded web UI follows the browser light/dark preference, uses a fixed-width
   animated padlock rocker and an always-visible activity log.
+- Bare `ai-hek` launches a minimal no-sudo TUI; the daemon runs as
+  `ai-hek server`. The TUI authenticates with `AI_HEK_TOKEN` or a user token
+  file, supports plain HTTP and HTTPS, filters targets by typing, cycles unlock
+  duration with Left/Right, and uses adaptive ANSI colours.
 - No local hostnames in the repository; real host configuration lives only on
   the host.

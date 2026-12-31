@@ -3,9 +3,11 @@ package main
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/pdostal/ai-hek/internal/auth"
 	"github.com/pdostal/ai-hek/internal/buildinfo"
+	"github.com/pdostal/ai-hek/internal/tui"
 )
 
 func main() {
@@ -14,11 +16,17 @@ func main() {
 
 func run(args []string) int {
 	if len(args) == 0 {
+		if tui.IsTerminal(os.Stdin, os.Stdout) {
+			return cmdTUI(nil)
+		}
 		usage()
 		return 2
 	}
+	if strings.HasPrefix(args[0], "-") && args[0] != "-h" && args[0] != "--help" {
+		return cmdTUI(args)
+	}
 	switch args[0] {
-	case "serve":
+	case "server":
 		return cmdServe(args[1:])
 	case "status":
 		return cmdStatus(args[1:])
@@ -63,7 +71,8 @@ func usage() {
 	fmt.Fprint(os.Stderr, `ai-hek — default deny, unlock on demand
 
 Usage:
-  ai-hek serve [--config PATH]
+  ai-hek [--url URL] [--token-file PATH]
+  ai-hek server [--config PATH]
   ai-hek status [--config PATH] [--json]
   ai-hek list [--config PATH] [--json]
   ai-hek unlock TARGET [--duration DURATION] [--config PATH] [--json]
@@ -75,6 +84,11 @@ Usage:
   ai-hek wait-ready [--timeout DURATION]
   ai-hek generate-token
   ai-hek version
+
+Running ai-hek with no arguments opens the interactive TUI when stdin/stdout is
+a terminal. The TUI reads AI_HEK_TOKEN or --token-file (default
+$XDG_CONFIG_HOME/ai-hek/token) and connects to AI_HEK_URL or --url (default
+http://127.0.0.1:8080; plain http:// and https:// are supported).
 
 Client commands talk to the running service using AI_HEK_URL and AI_HEK_TOKEN,
 falling back to server.listen and auth.token_file from the configuration.

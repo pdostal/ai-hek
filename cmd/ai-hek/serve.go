@@ -43,7 +43,7 @@ func newLogger(level string) *slog.Logger {
 }
 
 func cmdServe(args []string) int {
-	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	fs := flag.NewFlagSet("server", flag.ContinueOnError)
 	cfgPath := fs.String("config", "", "configuration file")
 	if err := fs.Parse(args); err != nil {
 		return 2

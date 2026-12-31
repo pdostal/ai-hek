@@ -172,6 +172,29 @@ The page reflects live state; there is no separate save step. Unresolved
 target DNS only disables that target row and does not affect generic internet.
 Unresolved protected-network DNS still withholds generic internet.
 
+### Terminal UI
+
+Run `ai-hek` with no arguments on a terminal; `ai-hek server` is the daemon
+command. The TUI needs no root privileges and does not read `/etc/ai-hek`:
+
+- Base URL: `--url` or `AI_HEK_URL`, default `http://127.0.0.1:8080`.
+  Plain `http://` and `https://` (with normal certificate verification) are
+  supported.
+- Token: `AI_HEK_TOKEN`, `--token-file`, or `$XDG_CONFIG_HOME/ai-hek/token`
+  (usually `~/.config/ai-hek/token`).
+- Filtering: type to filter targets; Backspace deletes; Esc clears.
+- Selection: Up/Down or PageUp/PageDown.
+- Duration: Left/Right cycle `default`, `15m`, `1h`, `4h`, `24h`; `default`
+  omits the duration so target/global defaults apply.
+- Space locks or unlocks the selected target.
+- Ctrl+T toggles Internet; Ctrl+L runs lockdown; `q` or Ctrl+C quits.
+
+The status line shows readiness, firewall backend, workload state and Internet
+state above the target list. It uses terminal-default colours plus standard
+ANSI colours/reverse video to remain readable on light and dark terminals, and
+honours `NO_COLOR`. The key legend is one line when the terminal is wide enough
+and wraps otherwise.
+
 ## 5. LAN access to the web UI and API
 
 By default the API listens only on `127.0.0.1:8080`. To use the UI from other
