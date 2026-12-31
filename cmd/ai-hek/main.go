@@ -38,6 +38,8 @@ func run(args []string) int {
 		return cmdLock(args[1:])
 	case "lockdown":
 		return cmdLockdown(args[1:])
+	case "reload":
+		return cmdReload(args[1:])
 	case "internet":
 		return cmdInternet(args[1:])
 	case "check-config":
@@ -78,6 +80,7 @@ Usage:
   ai-hek unlock TARGET [--duration DURATION] [--config PATH] [--json]
   ai-hek lock TARGET [--config PATH] [--json]
   ai-hek lockdown [--config PATH]
+  ai-hek reload [--config PATH] [--json]
   ai-hek internet enable|disable [--config PATH] [--json]
   ai-hek check-config [--config PATH]
   ai-hek doctor [--config PATH] [--json]

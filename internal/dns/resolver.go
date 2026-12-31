@@ -300,6 +300,7 @@ type Manager struct {
 	mu    sync.RWMutex
 	names []string
 	state map[string]*NameState
+	wake  chan struct{}
 }
 
 // NewManager creates a DNS manager. If q is nil the caller must set one before
@@ -311,7 +312,27 @@ func NewManager(cfg Config, q Querier, now func() time.Time, log *slog.Logger) *
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Manager{q: q, cfg: cfg, now: now, log: log, state: map[string]*NameState{}}
+	return &Manager{q: q, cfg: cfg, now: now, log: log, state: map[string]*NameState{}, wake: make(chan struct{}, 1)}
+}
+
+// Settings returns the current DNS configuration and querier for rollback.
+func (m *Manager) Settings() (Config, Querier) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.cfg, m.q
+}
+
+// Reconfigure updates refresh/TTL behaviour and the querier, and wakes the Run
+// loop so schedule changes take effect.
+func (m *Manager) Reconfigure(cfg Config, q Querier) {
+	m.mu.Lock()
+	m.cfg = cfg
+	m.q = q
+	m.mu.Unlock()
+	select {
+	case m.wake <- struct{}{}:
+	default:
+	}
 }
 
 // SetNames registers the configured hostnames.
@@ -357,13 +378,16 @@ func (m *Manager) refreshName(ctx context.Context, name string) bool {
 	}{{mdns.TypeA, true}, {mdns.TypeAAAA, false}} {
 		now := m.now()
 		before := m.familySnapshot(name, fam.v4, now)
+		m.mu.RLock()
+		q, cfg := m.q, m.cfg
+		m.mu.RUnlock()
 		var res QueryResult
 		var err error
-		if m.q == nil {
+		if q == nil {
 			err = errors.New("no DNS querier configured")
 		} else {
-			qctx, cancel := context.WithTimeout(ctx, m.cfg.QueryTimeout)
-			res, err = m.q.Query(qctx, name, fam.qtype)
+			qctx, cancel := context.WithTimeout(ctx, cfg.QueryTimeout)
+			res, err = q.Query(qctx, name, fam.qtype)
 			cancel()
 		}
 		m.mu.Lock()
@@ -391,8 +415,8 @@ func (m *Manager) refreshName(ctx context.Context, name string) bool {
 			fs.Status, fs.LastError = StatusEmpty, ""
 		default:
 			ttl := res.TTL
-			if !m.cfg.RespectTTL || ttl <= 0 {
-				ttl = m.cfg.RefreshInterval
+			if !cfg.RespectTTL || ttl <= 0 {
+				ttl = cfg.RefreshInterval
 			}
 			if ttl < time.Second {
 				ttl = time.Second
@@ -576,6 +600,9 @@ func (m *Manager) Run(ctx context.Context, onRefresh func()) {
 		case <-ctx.Done():
 			timer.Stop()
 			return
+		case <-m.wake:
+			timer.Stop()
+			continue
 		case <-timer.C:
 			m.RefreshAll(ctx)
 			if onRefresh != nil {

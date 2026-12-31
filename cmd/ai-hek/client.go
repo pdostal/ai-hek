@@ -337,6 +337,38 @@ func cmdLockdown(args []string) int {
 	return 0
 }
 
+func cmdReload(args []string) int {
+	fs := flag.NewFlagSet("reload", flag.ContinueOnError)
+	cfgPath := fs.String("config", "", "configuration file")
+	jsonOut := fs.Bool("json", false, "JSON output")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	c, _, err := loadClient(*cfgPath)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "ai-hek:", err)
+		return 1
+	}
+	var resp struct {
+		Status          string `json:"status"`
+		Targets         int    `json:"targets"`
+		Hostnames       int    `json:"hostnames"`
+		DefaultDuration string `json:"default_duration"`
+	}
+	if err := c.do(http.MethodPost, "/api/v1/reload", map[string]any{}, &resp); err != nil {
+		fmt.Fprintln(os.Stderr, "ai-hek:", err)
+		return 1
+	}
+	if *jsonOut {
+		if err := printJSON(resp); err != nil {
+			return 1
+		}
+		return 0
+	}
+	fmt.Printf("configuration reloaded: %d targets, %d hostnames, default duration %s\n", resp.Targets, resp.Hostnames, resp.DefaultDuration)
+	return 0
+}
+
 func cmdInternet(args []string) int {
 	if len(args) == 0 || (args[0] != "enable" && args[0] != "disable") {
 		fmt.Fprintln(os.Stderr, "usage: ai-hek internet enable|disable [--config PATH] [--json]")

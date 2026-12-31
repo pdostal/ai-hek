@@ -204,6 +204,24 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/CSRFFailed" }
         "503": { $ref: "#/components/responses/NotReady" }
+  /api/v1/reload:
+    post:
+      summary: Validate and reload configuration from disk
+      description: >
+        Applies reloadable configuration atomically while preserving runtime
+        state where safe. server.listen and auth.* changes are rejected with
+        restart_required; invalid config is rejected without changing policy.
+      responses:
+        "200":
+          description: Configuration reloaded atomically
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReloadResult" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/CSRFFailed" }
+        "409": { $ref: "#/components/responses/RestartRequired" }
+        "422": { $ref: "#/components/responses/InvalidConfig" }
+        "503": { $ref: "#/components/responses/NotReady" }
   /api/v1/events:
     get:
       summary: Recent in-memory audit events, newest first
@@ -337,6 +355,14 @@ components:
         last_attempt: { type: string, format: date-time }
         last_success: { type: string, format: date-time }
         error: { type: string }
+    ReloadResult:
+      type: object
+      required: [status, targets, hostnames, default_duration]
+      properties:
+        status: { type: string, enum: [reloaded] }
+        targets: { type: integer }
+        hostnames: { type: integer }
+        default_duration: { type: string }
     Event:
       type: object
       required: [time, type, severity, message]
@@ -376,6 +402,16 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
     NotReady:
       description: Enforcement is not ready or the firewall operation failed; no change was made
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    RestartRequired:
+      description: Configuration change requires a service restart (server.listen or auth.*)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    InvalidConfig:
+      description: Configuration could not be loaded or validated; live policy unchanged
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }

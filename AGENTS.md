@@ -30,6 +30,9 @@ nftables `socket cgroupv2` matching in the host output hook.
 - Grants are memory state plus kernel timeouts only. Never persist or restore
   temporary grants. Only web sessions may persist, optionally via
   `auth.session_file`, stored `0600` and bound to the token digest.
+- Inbound service replies may bypass outbound drops only in established reply
+  direction (`ct state established ct direction reply accept`) and must not set
+  conntrack label 127 or allow new outbound connections to protected networks.
 - All mutations go through the single reconcile loop in `internal/app`.
 - No shell invocation with untrusted strings. `nft` is invoked directly with a
   generated script on stdin and a fixed argument vector.

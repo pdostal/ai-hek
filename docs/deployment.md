@@ -263,6 +263,19 @@ flush nftables to recover a workload.
   in the kernel while ai-hek restarts; the new start atomically replaces it
   with baseline restrictions, no grants, and internet reset to the configured
   default. Temporary grants are never restored.
+- **Live reload:** edit the config file, validate with
+  `ai-hek check-config --config /etc/ai-hek/config.yaml` if desired, then run
+  `sudo systemctl reload ai-hek` (`ExecReload=/bin/kill -HUP $MAINPID`),
+  `ai-hek reload`, or `POST /api/v1/reload`. Reloadable fields include targets,
+  `network`, `access.default_duration`, `workload`, `dns`, `logging.level`,
+  `server.management_ports` and `firewall.backend` display. `server.listen` and
+  `auth.*` require a restart (`restart_required`, HTTP 409). Invalid config is
+  rejected (`invalid_config`, HTTP 422) and leaves the running policy and
+  state unchanged. Unchanged target grants survive; grants for removed targets
+  or changed address/port definitions are revoked. The current Internet switch
+  is preserved unless `network.internet_enabled` changed in the file. Reload
+  serialises with API mutations and atomically applies the new table with
+  rollback on failure.
 - **Clean stop:** ai-hek atomically replaces the table with baseline-only,
   internet-off state and removes `/run/ai-hek/ready`. Existing grants are
   cleared. The kernel table remains, so protected networks and target

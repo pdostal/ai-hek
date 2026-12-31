@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -38,8 +39,14 @@ func logLevel(s string) slog.Level {
 	}
 }
 
-func newLogger(level string) *slog.Logger {
-	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: logLevel(level)}))
+func newLogger(levelVar *slog.LevelVar) *slog.Logger {
+	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: levelVar}))
+}
+
+func newLoggerLevel(level string) *slog.Logger {
+	var lv slog.LevelVar
+	lv.Set(logLevel(level))
+	return newLogger(&lv)
 }
 
 func cmdServe(args []string) int {
@@ -48,12 +55,15 @@ func cmdServe(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	cfg, err := config.Load(config.Path(*cfgPath))
+	cfgFile := config.Path(*cfgPath)
+	cfg, err := config.Load(cfgFile)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "ai-hek:", err)
 		return 1
 	}
-	log := newLogger(cfg.Logging.Level)
+	levelVar := new(slog.LevelVar)
+	levelVar.Set(logLevel(cfg.Logging.Level))
+	log := newLogger(levelVar)
 	token, source, err := auth.ResolveToken(cfg.Auth.TokenFile, os.Getenv)
 	if err != nil {
 		log.Error("authentication configuration invalid", "error", err)
@@ -92,13 +102,48 @@ func cmdServe(args []string) int {
 		return 1
 	}
 
+	var reloadMu sync.Mutex
+	reload := func(ctx context.Context, actor string) (app.ReloadResult, error) {
+		reloadMu.Lock()
+		defer reloadMu.Unlock()
+		rctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		newCfg, err := config.Load(cfgFile)
+		if err != nil {
+			err = fmt.Errorf("%w: %v", app.ErrInvalidConfig, err)
+			ctrl.RecordReloadFailure(actor, err.Error())
+			return app.ReloadResult{}, err
+		}
+		res, err := ctrl.Reload(rctx, newCfg, actor)
+		if err != nil {
+			ctrl.RecordReloadFailure(actor, err.Error())
+			return app.ReloadResult{}, err
+		}
+		levelVar.Set(logLevel(newCfg.Logging.Level))
+		return res, nil
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	sighup := make(chan os.Signal, 1)
+	signal.Notify(sighup, syscall.SIGHUP)
+	defer signal.Stop(sighup)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-sighup:
+				_, _ = reload(ctx, "signal:sighup")
+			}
+		}
+	}()
 	if err := ctrl.Start(ctx); err != nil {
 		log.Warn("initial enforcement not ready; will retry", "error", err)
 	}
 
 	srvAPI := api.New(cfg, ctrl, token, web.Handler(), log, time.Now)
+	srvAPI.SetReloader(reload)
 	httpSrv := &http.Server{
 		Addr:              cfg.Server.Listen,
 		Handler:           srvAPI.Handler(),

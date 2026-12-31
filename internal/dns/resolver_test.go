@@ -115,6 +115,38 @@ func TestManagerRespectTTLFalseUsesRefreshInterval(t *testing.T) {
 	}
 }
 
+func TestManagerReconfigureUpdatesSettingsAndTTL(t *testing.T) {
+	now := time.Unix(1000, 0)
+	fq := &fakeQuerier{}
+	m := NewManager(Config{RefreshInterval: 60 * time.Second, QueryTimeout: time.Second, RespectTTL: true}, fq, func() time.Time { return now }, nil)
+	m.SetNames([]string{"a.example"})
+	fq.set("a.example/A", QueryResult{RCode: mdns.RcodeSuccess, Addrs: []netip.Addr{netip.MustParseAddr("192.0.2.1")}, TTL: 5 * time.Minute}, nil)
+	m.RefreshAll(context.Background())
+
+	cfg, q := m.Settings()
+	if !cfg.RespectTTL || cfg.RefreshInterval != 60*time.Second || q != fq {
+		t.Fatalf("initial settings = %+v q=%v", cfg, q)
+	}
+	m.Reconfigure(Config{RefreshInterval: 42 * time.Second, QueryTimeout: 2 * time.Second, RespectTTL: false}, fq)
+	cfg, q = m.Settings()
+	if cfg.RespectTTL || cfg.RefreshInterval != 42*time.Second || cfg.QueryTimeout != 2*time.Second || q != fq {
+		t.Fatalf("reconfigured settings = %+v q=%v", cfg, q)
+	}
+	fq.set("a.example/A", QueryResult{RCode: mdns.RcodeSuccess, Addrs: []netip.Addr{netip.MustParseAddr("192.0.2.2")}, TTL: 5 * time.Minute}, nil)
+	m.RefreshAll(context.Background())
+	if v4, _ := m.ValidAddrs("a.example", now.Add(41*time.Second)); len(v4) != 1 || v4[0].Addr.String() != "192.0.2.2" {
+		t.Fatalf("reconfigured TTL not applied: %v", v4)
+	}
+	if v4, _ := m.ValidAddrs("a.example", now.Add(43*time.Second)); len(v4) != 0 {
+		t.Fatalf("old TTL still applied: %v", v4)
+	}
+	other := &fakeQuerier{}
+	m.Reconfigure(cfg, other)
+	if _, got := m.Settings(); got != other {
+		t.Fatal("querier was not replaced")
+	}
+}
+
 func TestClientFollowsCNAMEAndRecordsMinTTL(t *testing.T) {
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {

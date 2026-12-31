@@ -34,5 +34,14 @@ Status: implemented and deployed.
   `ai-hek server`. The TUI authenticates with `AI_HEK_TOKEN` or a user token
   file, supports plain HTTP and HTTPS, filters targets by typing, cycles unlock
   duration with Left/Right, and uses adaptive ANSI colours.
+- Replies to connections initiated inbound to workload-published services are
+  accepted in `workload_out` (`ct state established ct direction reply`) without
+  setting the conntrack label or allowing new outbound connections to protected
+  networks.
+- Live configuration reload is available via SIGHUP/systemd, authenticated
+  `POST /api/v1/reload`, and `ai-hek reload`; `server.listen` and `auth.*` are
+  restart-only. Reload validates first, preserves unchanged grants, revokes
+  changed/removed target grants, preserves the Internet switch unless its
+  default changed, and rolls back on apply failure.
 - No local hostnames in the repository; real host configuration lives only on
   the host.

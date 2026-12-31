@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -23,10 +24,12 @@ import (
 )
 
 var (
-	ErrUnknownTarget  = errors.New("unknown target")
-	ErrNoResolved     = errors.New("target has no resolved addresses")
-	ErrNotReady       = errors.New("enforcement is not ready")
-	DefaultMarkerPath = "/run/ai-hek/ready"
+	ErrUnknownTarget   = errors.New("unknown target")
+	ErrNoResolved      = errors.New("target has no resolved addresses")
+	ErrNotReady        = errors.New("enforcement is not ready")
+	ErrInvalidConfig   = errors.New("invalid configuration")
+	ErrRestartRequired = errors.New("configuration change requires restart")
+	DefaultMarkerPath  = "/run/ai-hek/ready"
 )
 
 // Options wires the controller to its dependencies.
@@ -41,6 +44,8 @@ type Options struct {
 	LocalAddrs  func() ([]netip.Addr, error)
 	AuditEvents int
 	MarkerPath  string
+
+	DNSQuerierFactory func(config.DNSConfig) (dns.Querier, error)
 }
 
 // Controller owns runtime state and serialises all firewall mutations.
@@ -56,6 +61,7 @@ type Controller struct {
 	local    func() ([]netip.Addr, error)
 	audit    *audit.Log
 	marker   string
+	newDNS   func(config.DNSConfig) (dns.Querier, error)
 
 	grants    map[string]time.Time
 	internet  bool
@@ -101,6 +107,16 @@ func NewController(o Options) (*Controller, error) {
 	if o.MarkerPath == "" {
 		o.MarkerPath = DefaultMarkerPath
 	}
+	newDNS := o.DNSQuerierFactory
+	if newDNS == nil {
+		newDNS = func(dc config.DNSConfig) (dns.Querier, error) {
+			client, err := dns.NewClient(dc.Resolvers, dc.QueryTimeout.Duration)
+			if err != nil {
+				return nil, err
+			}
+			return client, nil
+		}
+	}
 	ports := []uint16{o.Config.ListenPort()}
 	for _, p := range o.Config.Server.ManagementPorts {
 		if p > 0 && p <= 65535 {
@@ -109,7 +125,7 @@ func NewController(o Options) (*Controller, error) {
 	}
 	return &Controller{
 		cfg: o.Config, catalog: o.Catalog, dns: o.DNS, fw: o.Firewall, resolver: o.Resolver,
-		log: o.Log, now: o.Now, local: o.LocalAddrs, audit: audit.New(o.AuditEvents),
+		log: o.Log, now: o.Now, local: o.LocalAddrs, audit: audit.New(o.AuditEvents), newDNS: newDNS,
 		grants: map[string]time.Time{}, internet: o.Config.Network.InternetEnabled,
 		mgmtPorts: dedupeU16(ports), triggerCh: make(chan struct{}, 1), marker: o.MarkerPath,
 	}, nil
@@ -460,6 +476,194 @@ func (c *Controller) applyLocked(ctx context.Context, requireUnit bool) error {
 		c.readyReason = "workload unit is not inside the anchor slice"
 	}
 	return nil
+}
+
+// Reload validates and applies a new configuration while preserving runtime
+// state where safe. Any kernel apply failure rolls back to the previous state.
+func (c *Controller) Reload(ctx context.Context, newCfg config.Config, actor string) (ReloadResult, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	var restart []string
+	if newCfg.Server.Listen != c.cfg.Server.Listen {
+		restart = append(restart, "server.listen")
+	}
+	if newCfg.Auth.TokenFile != c.cfg.Auth.TokenFile {
+		restart = append(restart, "auth.token_file")
+	}
+	if newCfg.Auth.SessionDuration != c.cfg.Auth.SessionDuration {
+		restart = append(restart, "auth.session_duration")
+	}
+	if newCfg.Auth.SessionFile != c.cfg.Auth.SessionFile {
+		restart = append(restart, "auth.session_file")
+	}
+	if len(restart) > 0 {
+		return ReloadResult{}, fmt.Errorf("%w: %s", ErrRestartRequired, strings.Join(restart, ", "))
+	}
+
+	newCatalog, err := access.NewCatalog(newCfg)
+	if err != nil {
+		return ReloadResult{}, fmt.Errorf("%w: %v", ErrInvalidConfig, err)
+	}
+	newResolver := c.resolver
+	newResolver.Scope = newCfg.Workload.Scope
+	newResolver.User = newCfg.Workload.User
+	newResolver.Slice = newCfg.Workload.Slice
+	newResolver.Unit = newCfg.Workload.Unit
+	workloadChanged := newCfg.Workload != c.cfg.Workload
+	info, err := newResolver.Resolve()
+	if err != nil {
+		return ReloadResult{}, fmt.Errorf("%w: workload resolution failed: %v", ErrNotReady, err)
+	}
+	if workloadChanged && !info.UnitExists {
+		return ReloadResult{}, fmt.Errorf("%w: workload unit %s is not inside %s", ErrNotReady, newCfg.Workload.Unit, info.AnchorPath)
+	}
+
+	oldCfg, oldCatalog, oldResolver := c.cfg, c.catalog, c.resolver
+	oldMgmt, oldInternet := c.mgmtPorts, c.internet
+	oldGrants := make(map[string]time.Time, len(c.grants))
+	for id, exp := range c.grants {
+		oldGrants[id] = exp
+	}
+	oldDNSNames := c.catalog.Hostnames()
+	var oldDNSCfg dns.Config
+	var oldDNSQ dns.Querier
+	if c.dns != nil {
+		oldDNSCfg, oldDNSQ = c.dns.Settings()
+	}
+	newDNSCfg := dns.Config{
+		RefreshInterval: newCfg.DNS.RefreshInterval.Duration,
+		QueryTimeout:    newCfg.DNS.QueryTimeout.Duration,
+		RespectTTL:      newCfg.DNS.RespectTTL,
+	}
+	querierChanged := newCfg.DNS.QueryTimeout != c.cfg.DNS.QueryTimeout || !slices.Equal(newCfg.DNS.Resolvers, c.cfg.DNS.Resolvers)
+	dnsChanged := querierChanged || newCfg.DNS.RefreshInterval != c.cfg.DNS.RefreshInterval || newCfg.DNS.RespectTTL != c.cfg.DNS.RespectTTL
+	newNames := newCatalog.Hostnames()
+	if c.dns != nil {
+		newQ := oldDNSQ
+		if querierChanged {
+			newQ = nil
+			if c.newDNS != nil {
+				q, qerr := c.newDNS(newCfg.DNS)
+				if qerr != nil {
+					if len(newNames) > 0 {
+						return ReloadResult{}, fmt.Errorf("%w: DNS resolver: %v", ErrInvalidConfig, qerr)
+					}
+				} else {
+					newQ = q
+				}
+			}
+		}
+		c.dns.Reconfigure(newDNSCfg, newQ)
+		c.dns.SetNames(newNames)
+		if dnsChanged || !slices.Equal(newNames, oldDNSNames) {
+			c.dns.RefreshAll(ctx)
+		}
+	}
+
+	now := c.now()
+	newGrants := make(map[string]time.Time)
+	revoked := 0
+	for id, exp := range c.grants {
+		if !exp.After(now) {
+			continue
+		}
+		oldT, oldOK := oldCatalog.ByID[id]
+		newT, newOK := newCatalog.ByID[id]
+		if oldOK && newOK && sameTargetNetwork(*oldT, *newT) {
+			newGrants[id] = exp
+		} else {
+			revoked++
+		}
+	}
+	newInternet := c.internet
+	if newCfg.Network.InternetEnabled != c.cfg.Network.InternetEnabled {
+		newInternet = newCfg.Network.InternetEnabled
+	}
+	ports := []uint16{newCfg.ListenPort()}
+	for _, p := range newCfg.Server.ManagementPorts {
+		if p > 0 && p <= 65535 {
+			ports = append(ports, uint16(p))
+		}
+	}
+	c.cfg = newCfg
+	c.catalog = newCatalog
+	c.resolver = newResolver
+	c.mgmtPorts = dedupeU16(ports)
+	c.internet = newInternet
+	c.grants = newGrants
+	if err := c.applyLocked(ctx, false); err != nil {
+		c.cfg, c.catalog, c.resolver = oldCfg, oldCatalog, oldResolver
+		c.mgmtPorts, c.internet, c.grants = oldMgmt, oldInternet, oldGrants
+		if c.dns != nil {
+			c.dns.Reconfigure(oldDNSCfg, oldDNSQ)
+			c.dns.SetNames(oldDNSNames)
+		}
+		rbCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		rerr := c.applyLocked(rbCtx, false)
+		cancel()
+		if rerr != nil {
+			c.log.Error("configuration reload rollback apply failed", "error", rerr)
+		}
+		return ReloadResult{}, err
+	}
+	res := ReloadResult{
+		Targets:         len(newCatalog.Targets),
+		Hostnames:       len(newNames),
+		DefaultDuration: config.FormatDuration(newCatalog.GlobalDefault),
+	}
+	msg := fmt.Sprintf("configuration reloaded: %d targets, %d hostnames, default duration %s", res.Targets, res.Hostnames, res.DefaultDuration)
+	if revoked > 0 {
+		msg += fmt.Sprintf("; %d grant(s) revoked", revoked)
+	}
+	c.audit.Add(audit.Event{Type: "config_reload", Actor: actor, Message: msg})
+	c.log.Info("configuration reloaded", "targets", res.Targets, "hostnames", res.Hostnames, "revoked_grants", revoked, "actor", actor)
+	return res, nil
+}
+
+func sameTargetNetwork(a, b access.Target) bool {
+	samePrefixes := func(x, y []netip.Prefix) bool {
+		if len(x) != len(y) {
+			return false
+		}
+		seen := make(map[netip.Prefix]int, len(x))
+		for _, p := range x {
+			seen[p]++
+		}
+		for _, p := range y {
+			if seen[p] == 0 {
+				return false
+			}
+			seen[p]--
+		}
+		return true
+	}
+	return samePrefixes(a.Static4, b.Static4) && samePrefixes(a.Static6, b.Static6) &&
+		slices.Equal(sortedCopy(a.Hostnames), sortedCopy(b.Hostnames)) &&
+		slices.Equal(sortedPorts(a.Ports), sortedPorts(b.Ports))
+}
+
+func sortedCopy(in []string) []string {
+	out := append([]string(nil), in...)
+	sort.Strings(out)
+	return out
+}
+
+func sortedPorts(in []config.Port) []config.Port {
+	out := append([]config.Port(nil), in...)
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Proto != out[j].Proto {
+			return out[i].Proto < out[j].Proto
+		}
+		return out[i].Port < out[j].Port
+	})
+	return out
+}
+
+// RecordReloadFailure records a rejected configuration reload.
+func (c *Controller) RecordReloadFailure(actor, reason string) {
+	c.audit.Add(audit.Event{Type: "config_reload_failed", Severity: "warn", Actor: actor, Message: reason})
+	c.log.Warn("configuration reload failed", "actor", actor, "error", reason)
 }
 
 // Shutdown atomically leaves a baseline-only, internet-off table.

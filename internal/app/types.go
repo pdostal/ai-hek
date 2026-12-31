@@ -71,3 +71,10 @@ type Status struct {
 type EventsResponse struct {
 	Events []audit.Event `json:"events"`
 }
+
+// ReloadResult summarizes a successful live configuration reload.
+type ReloadResult struct {
+	Targets         int    `json:"targets"`
+	Hostnames       int    `json:"hostnames"`
+	DefaultDuration string `json:"default_duration"`
+}

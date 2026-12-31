@@ -176,6 +176,9 @@ func Render(p Policy) (string, error) {
 			line("\t\tip6 daddr @mgmt_v6 tcp dport { %s } drop", ports)
 		}
 	}
+	// Replies to connections initiated inbound to workload sockets are allowed
+	// without granting new outbound access to protected networks or targets.
+	line("\t\tct state established ct direction reply accept")
 	if p.AllowDNS {
 		line("\t\tudp dport 53 ct label set ct label | %s accept", FlowLabel)
 		line("\t\ttcp dport 53 ct label set ct label | %s accept", FlowLabel)

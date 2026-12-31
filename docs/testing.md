@@ -25,9 +25,11 @@ rules inside protected and allowed networks, DNS TTL expiry and stale
 retention, search-domain expansion, CNAME following with a local DNS server,
 unresolved-target vs unresolved-protected-network internet behaviour,
 persistent sessions across restart and token rotation, auth/session/CSRF and
-rate-limit behaviour, API authentication and error paths, TUI filtering,
-selection, duration cycling, key decoding, rendering/wrapping and HTTP/HTTPS
-API client behaviour, concurrent state mutations (race job), and nftables
+rate-limit behaviour, API authentication and error paths, live reload
+validation/rollback/grant and Internet-switch semantics, DNS manager
+reconfiguration, TUI filtering, selection, duration cycling, key decoding,
+rendering/wrapping and HTTP/HTTPS API client behaviour, concurrent state
+mutations (race job), inbound reply-direction firewall rules, and nftables
 script rendering.
 
 ## Host E2E verification (privileged, isolated probe slice)
@@ -68,8 +70,10 @@ Subsequent live verification on the deployed host covered the newer behaviour:
 unlocking a target inside a protected-network `/32` took precedence over the
 protected drop; single-label target resolution used the resolver search domain;
 web login sessions survived a service restart; persisted logout stayed logged
-out; and served UI assets include light/dark `prefers-color-scheme` rules and
-the favicon.
+out; served UI assets include light/dark `prefers-color-scheme` rules and the
+favicon; protected-network clients can reach published workload services via
+accepted reply-direction flows; and live reload via SIGHUP/CLI leaves the
+service ready with policy applied.
 
 Not executed on the production host during development:
 

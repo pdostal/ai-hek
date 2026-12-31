@@ -143,7 +143,7 @@ func cmdDoctor(args []string) int {
 			fail("dns", "client setup failed: "+err.Error())
 		} else {
 			q = c
-			m := dns.NewManager(dns.Config{RefreshInterval: cfg.DNS.RefreshInterval.Duration, QueryTimeout: cfg.DNS.QueryTimeout.Duration, RespectTTL: cfg.DNS.RespectTTL}, q, time.Now, newLogger("error"))
+			m := dns.NewManager(dns.Config{RefreshInterval: cfg.DNS.RefreshInterval.Duration, QueryTimeout: cfg.DNS.QueryTimeout.Duration, RespectTTL: cfg.DNS.RespectTTL}, q, time.Now, newLoggerLevel("error"))
 			m.SetNames(names)
 			dctx, dcancel := context.WithTimeout(ctx, 30*time.Second)
 			m.RefreshAll(dctx)

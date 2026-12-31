@@ -277,6 +277,175 @@ func TestUnresolvedDNSFailsClosed(t *testing.T) {
 	}
 }
 
+func cloneReloadConfig(cfg config.Config) config.Config {
+	out := cfg
+	out.Server.ManagementPorts = append([]int(nil), cfg.Server.ManagementPorts...)
+	out.Network.ProtectedNetworks = append([]string(nil), cfg.Network.ProtectedNetworks...)
+	out.Network.AllowedNetworks = append([]string(nil), cfg.Network.AllowedNetworks...)
+	out.DNS.Resolvers = append([]string(nil), cfg.DNS.Resolvers...)
+	out.Targets = make([]config.TargetConfig, len(cfg.Targets))
+	for i, t := range cfg.Targets {
+		out.Targets[i] = t
+		out.Targets[i].Addresses = append([]string(nil), t.Addresses...)
+		out.Targets[i].Ports = append([]string(nil), t.Ports...)
+	}
+	return out
+}
+
+func TestReloadAppliesConfigAndPreservesUnchangedGrants(t *testing.T) {
+	ctrl, fw, now, ctx := testHarness(t, StaticTargetConfig)
+	if _, err := ctrl.Unlock(ctx, "api", nil, "test"); err != nil {
+		t.Fatal(err)
+	}
+	newCfg := cloneReloadConfig(ctrl.cfg)
+	newCfg.Targets = append(newCfg.Targets, config.TargetConfig{Name: "web", Addresses: []string{"192.0.2.60/32"}})
+	newCfg.Access.DefaultDuration = config.Duration{Duration: 6 * time.Hour}
+	newCfg.Network.ProtectedNetworks = append(newCfg.Network.ProtectedNetworks, "203.0.113.0/24")
+	res, err := ctrl.Reload(ctx, newCfg, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Targets != 2 || res.Hostnames != 0 || res.DefaultDuration != config.FormatDuration(6*time.Hour) {
+		t.Fatalf("reload result = %+v", res)
+	}
+	if got, err := ctrl.Target("api", *now); err != nil || got.Locked {
+		t.Fatalf("unchanged target lost grant: %+v err=%v", got, err)
+	}
+	if got, err := ctrl.Target("web", *now); err != nil || !got.Locked {
+		t.Fatalf("new target = %+v err=%v", got, err)
+	}
+	script := fw.last()
+	if !strings.Contains(script, "203.0.113.0/24") || !strings.Contains(script, "g0_s_v4") {
+		t.Fatalf("reloaded policy missing new protected network or preserved grant:\n%s", script)
+	}
+	if got := ctrl.Status(ctx, *now).DefaultAccess; got != config.FormatDuration(6*time.Hour) {
+		t.Fatalf("default duration = %q", got)
+	}
+	found := false
+	for _, e := range ctrl.Events(20) {
+		if e.Type == "config_reload" && e.Actor == "test" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("config_reload audit event missing")
+	}
+}
+
+func TestReloadChangedTargetRevokesGrant(t *testing.T) {
+	ctrl, fw, now, ctx := testHarness(t, StaticTargetConfig)
+	if _, err := ctrl.Unlock(ctx, "api", nil, "test"); err != nil {
+		t.Fatal(err)
+	}
+	newCfg := cloneReloadConfig(ctrl.cfg)
+	newCfg.Targets[0].Ports = []string{"8443/tcp"}
+	if _, err := ctrl.Reload(ctx, newCfg, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := ctrl.Target("api", *now); !got.Locked {
+		t.Fatalf("changed target kept grant: %+v", got)
+	}
+	if strings.Contains(fw.last(), "g0_s_v4") {
+		t.Fatal("changed target still rendered grant")
+	}
+	found := false
+	for _, e := range ctrl.Events(20) {
+		if e.Type == "config_reload" && strings.Contains(e.Message, "1 grant(s) revoked") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("revoked grant not reported in audit event")
+	}
+}
+
+func TestReloadRestartRequiredAndWorkloadRejection(t *testing.T) {
+	ctrl, _, _, ctx := testHarness(t, StaticTargetConfig)
+	cases := []struct {
+		name string
+		edit func(*config.Config)
+		want string
+	}{
+		{"listen", func(c *config.Config) { c.Server.Listen = "127.0.0.1:9999" }, "server.listen"},
+		{"token", func(c *config.Config) { c.Auth.TokenFile = "/tmp/other-token" }, "auth.token_file"},
+		{"session", func(c *config.Config) { c.Auth.SessionDuration = config.Duration{Duration: time.Hour} }, "auth.session_duration"},
+		{"session-file", func(c *config.Config) { c.Auth.SessionFile = "/tmp/sessions.json" }, "auth.session_file"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := cloneReloadConfig(ctrl.cfg)
+			tc.edit(&cfg)
+			_, err := ctrl.Reload(ctx, cfg, "test")
+			if !errors.Is(err, ErrRestartRequired) || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want restart_required containing %q", err, tc.want)
+			}
+		})
+	}
+	badWorkload := cloneReloadConfig(ctrl.cfg)
+	badWorkload.Workload.Unit = "missing.service"
+	if _, err := ctrl.Reload(ctx, badWorkload, "test"); !errors.Is(err, ErrNotReady) {
+		t.Fatalf("missing workload unit err = %v, want ErrNotReady", err)
+	}
+	if ctrl.cfg.Workload.Unit != "workload.service" {
+		t.Fatalf("failed reload changed config: %+v", ctrl.cfg.Workload)
+	}
+}
+
+func TestReloadRollsBackOnApplyFailure(t *testing.T) {
+	ctrl, fw, now, ctx := testHarness(t, StaticTargetConfig)
+	if _, err := ctrl.Unlock(ctx, "api", nil, "test"); err != nil {
+		t.Fatal(err)
+	}
+	oldTargets := len(ctrl.cfg.Targets)
+	newCfg := cloneReloadConfig(ctrl.cfg)
+	newCfg.Targets = append(newCfg.Targets, config.TargetConfig{Name: "web", Addresses: []string{"192.0.2.60/32"}})
+	newCfg.Access.DefaultDuration = config.Duration{Duration: 6 * time.Hour}
+	fw.fail = errors.New("boom")
+	if _, err := ctrl.Reload(ctx, newCfg, "test"); err == nil {
+		t.Fatal("reload should fail when firewall apply fails")
+	}
+	if len(ctrl.cfg.Targets) != oldTargets || ctrl.cfg.Access.DefaultDuration.Duration != 24*time.Hour {
+		t.Fatalf("failed reload did not restore config: %+v", ctrl.cfg)
+	}
+	if _, err := ctrl.Target("web", *now); !errors.Is(err, ErrUnknownTarget) {
+		t.Fatalf("failed reload kept new target: %v", err)
+	}
+	if got, err := ctrl.Target("api", *now); err != nil || got.Locked {
+		t.Fatalf("failed reload lost grant: %+v err=%v", got, err)
+	}
+	fw.fail = nil
+	ctrl.health(ctx)
+	if !ctrl.Ready() {
+		t.Fatalf("health did not recover after rollback failure: %s", ctrl.readyReason)
+	}
+}
+
+func TestReloadInternetDefaultSemantics(t *testing.T) {
+	ctrl, _, now, ctx := testHarness(t, StaticTargetConfig)
+	if _, err := ctrl.SetInternet(ctx, false, "test"); err != nil {
+		t.Fatal(err)
+	}
+	same := cloneReloadConfig(ctrl.cfg)
+	same.Network.InternetEnabled = true // unchanged default; preserve current off switch
+	if _, err := ctrl.Reload(ctx, same, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if iv := ctrl.Internet(*now); iv.Enabled {
+		t.Fatalf("reload changed current Internet switch without default change: %+v", iv)
+	}
+	if _, err := ctrl.SetInternet(ctx, true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	changed := cloneReloadConfig(ctrl.cfg)
+	changed.Network.InternetEnabled = false
+	if _, err := ctrl.Reload(ctx, changed, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if iv := ctrl.Internet(*now); iv.Enabled || iv.Default {
+		t.Fatalf("changed internet default was not adopted: %+v", iv)
+	}
+}
+
 func TestUnlockUnknownAndExplicitDurationPrecedence(t *testing.T) {
 	ctrl, fw, now, ctx := testHarness(t, StaticTargetConfig)
 	if _, err := ctrl.Unlock(ctx, "nope", nil, "test"); !errors.Is(err, ErrUnknownTarget) {

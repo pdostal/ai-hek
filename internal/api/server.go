@@ -35,6 +35,9 @@ type Controller interface {
 	RecordAuthFailure(remote, reason string)
 }
 
+// ReloadFunc reloads configuration on behalf of the server.
+type ReloadFunc func(ctx context.Context, actor string) (app.ReloadResult, error)
+
 // Server serves the REST API and embedded web interface.
 type Server struct {
 	cfg      config.Config
@@ -46,6 +49,12 @@ type Server struct {
 	now      func() time.Time
 	mux      *http.ServeMux
 	web      http.Handler
+	reload   ReloadFunc
+}
+
+// SetReloader installs the configuration reload callback after startup.
+func (s *Server) SetReloader(fn ReloadFunc) {
+	s.reload = fn
 }
 
 func New(cfg config.Config, ctrl Controller, token string, web http.Handler, log *slog.Logger, now func() time.Time) *Server {
@@ -90,6 +99,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/internet", s.withAuth(s.handleGetInternet))
 	s.mux.HandleFunc("PUT /api/v1/internet", s.withAuth(s.handlePutInternet))
 	s.mux.HandleFunc("GET /api/v1/events", s.withAuth(s.handleEvents))
+	s.mux.HandleFunc("POST /api/v1/reload", s.withAuth(s.handleReload))
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
 	s.mux.HandleFunc("GET /readyz", s.handleReadyz)
 	if s.web != nil {
@@ -376,6 +386,24 @@ func (s *Server) handlePutInternet(w http.ResponseWriter, r *http.Request, actor
 	writeJSON(w, http.StatusOK, iv)
 }
 
+func (s *Server) handleReload(w http.ResponseWriter, r *http.Request, actor string) {
+	if s.reload == nil {
+		writeError(w, http.StatusServiceUnavailable, "reload_unavailable", "configuration reload is not available")
+		return
+	}
+	res, err := s.reload(r.Context(), actor)
+	if err != nil {
+		writeMappedError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":           "reloaded",
+		"targets":          res.Targets,
+		"hostnames":        res.Hostnames,
+		"default_duration": res.DefaultDuration,
+	})
+}
+
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, _ string) {
 	limit := 50
 	if raw := r.URL.Query().Get("limit"); raw != "" {
@@ -401,6 +429,10 @@ func writeMappedError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnprocessableEntity, "target_unresolved", "target has no resolved addresses")
 	case errors.Is(err, app.ErrNotReady):
 		writeError(w, http.StatusServiceUnavailable, "not_ready", "enforcement is not ready; no change was made")
+	case errors.Is(err, app.ErrInvalidConfig):
+		writeError(w, http.StatusUnprocessableEntity, "invalid_config", err.Error())
+	case errors.Is(err, app.ErrRestartRequired):
+		writeError(w, http.StatusConflict, "restart_required", err.Error())
 	case errors.Is(err, context.DeadlineExceeded):
 		writeError(w, http.StatusGatewayTimeout, "timeout", "enforcement operation timed out; no change was made")
 	default:

@@ -54,6 +54,7 @@ func TestRenderCorePolicy(t *testing.T) {
 		`type filter hook output priority filter - 10; policy accept;`,
 		`socket cgroupv2 level 4 "user.slice/user-1000.slice/user@1000.service/ai-hek-workload.slice" jump workload_out`,
 		`ip daddr @mgmt_v4 tcp dport { 443, 8080 } drop`,
+		`ct state established ct direction reply accept`,
 		`ip daddr @targets_v4 drop`,
 		`ip daddr @targets_dyn_v4 drop`,
 		`ct label & 127 == 127 jump workload_in`,
@@ -71,9 +72,20 @@ func TestRenderCorePolicy(t *testing.T) {
 	if strings.Contains(script, "g1_s_v4") {
 		t.Errorf("locked target should have no grant sets or rules")
 	}
-	// Management deny must precede the allow rules.
+	// Management deny must precede the allow rules and the inbound-reply rule.
 	if strings.Index(script, "tcp dport { 443, 8080 } drop") > strings.Index(script, "udp dport 53") {
 		t.Errorf("management drop must come before DNS allow")
+	}
+	replyIdx := strings.Index(script, "ct state established ct direction reply accept")
+	if replyIdx < 0 || replyIdx < strings.Index(script, "tcp dport { 443, 8080 } drop") || replyIdx > strings.Index(script, "@targets_v4 drop") {
+		t.Errorf("reply-direction accept must come after management drops and before target drops\n%s", script)
+	}
+	replyLine := script[replyIdx:]
+	if nl := strings.Index(replyLine, "\n"); nl >= 0 {
+		replyLine = replyLine[:nl]
+	}
+	if strings.Contains(replyLine, "127") {
+		t.Errorf("inbound reply accept must not set conntrack label")
 	}
 	// Target reservation drop must precede allowed networks and internet.
 	if strings.Index(script, "@targets_v4 drop") > strings.Index(script, "@allowed_v4") {

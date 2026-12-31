@@ -220,6 +220,55 @@ func TestPersistedSessionAcrossServerRestart(t *testing.T) {
 	}
 }
 
+func TestReloadEndpointAuthCSRFAndErrors(t *testing.T) {
+	s, _, ts := newTestServer(t)
+	actor := ""
+	s.SetReloader(func(_ context.Context, a string) (app.ReloadResult, error) {
+		actor = a
+		return app.ReloadResult{Targets: 4, Hostnames: 2, DefaultDuration: "24h"}, nil
+	})
+	resp, body := doReq(t, ts, "POST", "/api/v1/reload", `{}`, nil)
+	if resp.StatusCode != 401 {
+		t.Fatalf("unauthenticated reload: %d %s", resp.StatusCode, body)
+	}
+	bearer := map[string]string{"Authorization": "Bearer " + testTokenText}
+	resp, body = doReq(t, ts, "POST", "/api/v1/reload", `{}`, bearer)
+	if resp.StatusCode != 200 || !strings.Contains(string(body), `"status":"reloaded"`) || !strings.Contains(string(body), `"targets":4`) {
+		t.Fatalf("bearer reload: %d %s", resp.StatusCode, body)
+	}
+	if !strings.HasPrefix(actor, "bearer:") {
+		t.Fatalf("reload actor = %q", actor)
+	}
+
+	cookies, code := login(t, ts, testTokenText)
+	if code != 200 {
+		t.Fatalf("login: %d", code)
+	}
+	resp, body = doReq(t, ts, "POST", "/api/v1/reload", `{}`, cookieHeader(cookies, false))
+	if resp.StatusCode != 403 || !strings.Contains(string(body), `"csrf_failed"`) {
+		t.Fatalf("reload without csrf: %d %s", resp.StatusCode, body)
+	}
+	resp, body = doReq(t, ts, "POST", "/api/v1/reload", `{}`, cookieHeader(cookies, true))
+	if resp.StatusCode != 200 || !strings.HasPrefix(actor, "session:") {
+		t.Fatalf("session reload: %d %s actor=%q", resp.StatusCode, body, actor)
+	}
+
+	s.SetReloader(func(context.Context, string) (app.ReloadResult, error) {
+		return app.ReloadResult{}, app.ErrRestartRequired
+	})
+	resp, body = doReq(t, ts, "POST", "/api/v1/reload", `{}`, bearer)
+	if resp.StatusCode != 409 || !strings.Contains(string(body), `"restart_required"`) {
+		t.Fatalf("restart-required mapping: %d %s", resp.StatusCode, body)
+	}
+	s.SetReloader(func(context.Context, string) (app.ReloadResult, error) {
+		return app.ReloadResult{}, app.ErrInvalidConfig
+	})
+	resp, body = doReq(t, ts, "POST", "/api/v1/reload", `{}`, bearer)
+	if resp.StatusCode != 422 || !strings.Contains(string(body), `"invalid_config"`) {
+		t.Fatalf("invalid-config mapping: %d %s", resp.StatusCode, body)
+	}
+}
+
 func TestSessionLoginCSRFAndLogout(t *testing.T) {
 	_, fc, ts := newTestServer(t)
 	if cookies, code := login(t, ts, "wrong-token-abc"); code != 401 || len(cookies) != 0 {

@@ -15,11 +15,19 @@
   reserved. Targets stay unreachable even when generic internet is enabled.
   Active grants are checked before the target reservation drop, so independent
   overlapping targets can be unlocked and revoked independently.
-- Precedence, highest first: management hard drop; DNS/ICMP exceptions;
-  active target grants; locked-target reservation drop; `allowed_networks`;
-  generic internet (excluding protected networks/hostnames); default drop.
-  A target may therefore live inside a protected or allowed network: it stays
-  blocked while locked, and an explicit unlock takes precedence over both.
+- Precedence, highest first: management hard drop; established
+  reply-direction packets for connections initiated inbound to workload
+  sockets; DNS/ICMP exceptions; active target grants; locked-target
+  reservation drop; `allowed_networks`; generic internet (excluding protected
+  networks/hostnames); default drop. A target may therefore live inside a
+  protected or allowed network: it stays blocked while locked, and an explicit
+  unlock takes precedence over both.
+- Inbound service replies (`ct state established ct direction reply accept`)
+  are accepted in `workload_out` without setting conntrack label `127`. This
+  lets clients inside protected networks connect inbound to published workload
+  services (for example a web UI or API) while preventing the workload from
+  initiating new outbound connections to those protected networks. Host
+  firewalld and application authentication still apply to published services.
 - Port-restricted grants apply to TCP and UDP; ICMP/ICMPv6 remains globally
   allowed by policy and cannot be restricted per target.
 - Every temporary grant and DNS-derived set element carries a kernel nftables
@@ -57,6 +65,13 @@
   stored.
 - The optional TUI uses the same bearer token auth and reads `AI_HEK_TOKEN` or
   a user-owned token file; it needs no root privileges.
+- Live reload (authenticated `POST /api/v1/reload`, CLI, or SIGHUP) validates
+  the entire new configuration before applying anything. Restart-only fields
+  (`server.listen`, `auth.*`) are rejected with `restart_required`; invalid
+  config is rejected without changing live policy. Reload is serialized with
+  other mutations, preserves unchanged target grants, revokes grants for
+  changed/removed targets, and rolls back atomically if the firewall apply or
+  readback fails. Successful and failed reloads are audited.
 - Login attempts are rate-limited per source IP (5 failures per 5 minutes).
   No `X-Forwarded-For` header is trusted for this limit.
 - Tokens, cookies, CSRF values and Authorization headers are never logged.

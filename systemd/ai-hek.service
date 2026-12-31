@@ -9,6 +9,7 @@ Type=simple
 User=ai-hek
 Group=ai-hek
 ExecStart=/usr/local/bin/ai-hek server --config /etc/ai-hek/config.yaml
+ExecReload=/bin/kill -HUP $MAINPID
 EnvironmentFile=-/etc/ai-hek/environment
 Restart=on-failure
 RestartSec=2s

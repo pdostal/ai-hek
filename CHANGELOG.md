@@ -4,6 +4,20 @@ All notable changes are documented here. The project uses semantic versioning;
 releases and binaries are published from GitHub Actions on successful pushes to
 `master`.
 
+## v0.1.12
+
+- Accept established reply-direction packets in `workload_out` so clients in
+  protected networks can use published workload services (such as OpenCode)
+  while workload-initiated connections to protected networks stay blocked.
+- Add live configuration reload: `SIGHUP`/`systemctl reload ai-hek`,
+  authenticated `POST /api/v1/reload`, and `ai-hek reload`. Reload validates
+  atomically, rejects restart-only `server.listen`/`auth.*` changes, preserves
+  unchanged grants, revokes changed/removed target grants, preserves the
+  Internet switch unless `internet_enabled` changes, reconfigures DNS/log level
+  and rolls back on firewall apply failure.
+- Add `ExecReload=/bin/kill -HUP $MAINPID` to the systemd unit and audit
+  `config_reload` / `config_reload_failed` events.
+
 ## v0.1.11
 
 - Mobile web UI: hide firewall backend and workload details under 600px so the

@@ -30,6 +30,9 @@ proxy, VPN or authentication gateway.
 - DNS names use TTL-aware A/AAAA resolution with search-domain expansion. An
   unresolved target only disables that target; an unresolved protected-network
   hostname withholds generic internet until it resolves.
+- Replies on connections initiated inbound to a workload-published service are
+  accepted even when the remote client is inside a protected network; this does
+  not grant the workload new outbound access to protected networks.
 - Firewalld is left alone. When it is active, `ai-hek` uses its own nftables
   table alongside firewalld's and never reloads, flushes or edits firewalld.
 
@@ -106,6 +109,7 @@ ai-hek list
 ai-hek unlock TARGET --duration 2h
 ai-hek lock TARGET
 ai-hek lockdown
+ai-hek reload
 ai-hek internet enable
 ai-hek internet disable
 ai-hek version
@@ -115,6 +119,24 @@ Client commands read the server URL and token from `AI_HEK_URL` and
 `AI_HEK_TOKEN`, falling back to `server.listen` and `auth.token_file` in the
 configuration. Environment variables `AI_HEK_CONFIG`, `AI_HEK_LISTEN`,
 `AI_HEK_LOG_LEVEL` and `AI_HEK_TOKEN` are supported.
+
+## Configuration reload
+
+Live reload is available through `systemctl reload ai-hek` (SIGHUP),
+`ai-hek reload`, or the authenticated `POST /api/v1/reload` endpoint. The
+running service re-reads its config file without restarting.
+
+Reloadable: targets, network/protected/allowed/DNS/ICMP settings, default
+duration, workload unit/slice (when the new unit resolves inside its anchored
+slice), DNS resolver settings, management ports, firewall backend display and
+logging level. `server.listen` and `auth.*` are restart-only and return a
+`restart_required` error if changed.
+
+A reload validates the whole file first, rejects invalid config without
+touching the running policy, preserves grants for targets whose network
+definition is unchanged, drops grants for removed or changed targets, preserves
+the current Internet switch unless `network.internet_enabled` itself changed,
+and atomically applies or rolls back the firewall transaction on failure.
 
 ## TUI
 
