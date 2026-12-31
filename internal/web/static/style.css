@@ -179,9 +179,11 @@ input[type="password"], input[type="text"] { width: 100%; }
 }
 .target h3 { margin: 0; font-size: 1.1rem; }
 .target .meta { margin-top: 0.15rem; }
+.target-info { min-width: 0; }
 .target-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .target-controls select { width: 7rem; max-width: 11rem; }
 .target-controls .custom { width: 7.5rem; }
+.target-time { display: none; }
 .rocker {
   position: relative;
   display: inline-flex;
@@ -236,3 +238,46 @@ input[type="password"], input[type="text"] { width: 100%; }
 .events li { padding: 0.2rem 0; overflow-wrap: anywhere; }
 .noscript { padding: 1rem; color: var(--warn); }
 [hidden] { display: none !important; }
+
+@media (max-width: 600px) {
+  header { padding: 0.9rem 0 0.7rem; }
+  h1 { font-size: 1.55rem; }
+  .brand-mark { width: 2.2rem; height: 2.2rem; font-size: 1.3rem; }
+  h2 { margin: 1rem 0 0.5rem; }
+
+  .status-detail { display: none; }
+  .top { flex-wrap: nowrap; gap: 0.5rem; padding: 0.75rem 0 0.1rem; }
+  .ready {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .top .buttons { flex: 0 0 auto; flex-wrap: nowrap; gap: 0.4rem; margin-left: 0; }
+  .top .btn {
+    min-height: 42px;
+    padding: 0.35rem 0.55rem;
+    font-size: 0.82rem;
+    white-space: nowrap;
+  }
+
+  .target { padding: 0.65rem 0; }
+  .target-row { flex-wrap: nowrap; align-items: center; gap: 0.5rem; }
+  .target-info { flex: 1 1 auto; min-width: 0; }
+  .target-info h3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .target .meta { display: none; }
+  .target-controls { flex: 0 0 auto; flex-wrap: nowrap; gap: 0.35rem; }
+  .target-controls select { width: 5.25rem; font-size: 0.9rem; }
+  .target-controls .custom { width: 4.5rem; font-size: 0.9rem; }
+  .target-time {
+    display: none;
+    color: var(--ok);
+    font-size: 0.85rem;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .target.is-open .target-time { display: inline; }
+  .target.is-open .target-controls select,
+  .target.is-open .target-controls .custom { display: none; }
+}

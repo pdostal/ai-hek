@@ -168,8 +168,14 @@ The page follows the browser's light/dark colour preference and shows:
 - An always-visible **Activity** log, including explicit `Internet enabled` and
   `Internet disabled` entries.
 
+On narrow/mobile screens the firewall backend and workload details are hidden
+so the readiness line and Internet/Lock all controls share one row. Each
+target collapses to one line with its name, timeout (duration picker while
+locked, remaining time while unlocked), and lock/unlock rocker.
+
 Errors appear as clear single-line messages above the controls. The header
-uses a `🛡️` brand mark that is also served as the favicon.
+uses a `🛡️` brand mark that is also served as the SVG/PNG favicon and as an
+opaque 180×180 `apple-touch-icon` for iOS home-screen shortcuts.
 
 ## Security model and limitations
 

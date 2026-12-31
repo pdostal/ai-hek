@@ -4,6 +4,15 @@ All notable changes are documented here. The project uses semantic versioning;
 releases and binaries are published from GitHub Actions on successful pushes to
 `master`.
 
+## v0.1.11
+
+- Mobile web UI: hide firewall backend and workload details under 600px so the
+  readiness status and Internet/Lock all buttons stay on one row; collapse each
+  target to one line with name, timeout and lock/unlock rocker.
+- Add a 180×180 opaque `apple-touch-icon.png` plus 32×32 PNG favicon and iOS
+  home-screen meta tags so the icon appears when adding the UI to an iPhone
+  home screen.
+
 ## v0.1.10
 
 - Add a minimal no-sudo TUI launched by bare `ai-hek`: type-to-filter targets,

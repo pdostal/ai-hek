@@ -114,11 +114,13 @@
     const wl = st.workload || {};
     const backend = !fw.backend || fw.backend === "auto" ? "nftables" : fw.backend;
     const unit = (wl.unit || "workload").replace(/\.service$/, "");
-    ready.appendChild(document.createTextNode(" · Firewall: "));
-    ready.appendChild(el("strong", "", backend));
-    ready.appendChild(document.createTextNode(" · Container: "));
-    ready.appendChild(el("strong", "", unit));
-    ready.appendChild(document.createTextNode(wl.unit_in_slice ? " running" : " not running"));
+    const details = el("span", "status-detail");
+    details.appendChild(document.createTextNode(" · Firewall: "));
+    details.appendChild(el("strong", "", backend));
+    details.appendChild(document.createTextNode(" · Container: "));
+    details.appendChild(el("strong", "", unit));
+    details.appendChild(document.createTextNode(wl.unit_in_slice ? " running" : " not running"));
+    ready.appendChild(details);
   }
 
   function durationControl() {
@@ -154,9 +156,9 @@
   }
 
   function targetRow(t, animate) {
-    const row = el("article", "target");
+    const row = el("article", "target" + (t.locked ? "" : " is-open"));
     const head = el("div", "target-row");
-    const info = el("div");
+    const info = el("div", "target-info");
     info.appendChild(el("h3", "", t.name));
 
     const ports = (t.ports && t.ports.length) ? t.ports.join(", ") : "all ports";
@@ -174,6 +176,8 @@
     const dc = durationControl();
     controls.appendChild(dc.select);
     controls.appendChild(dc.custom);
+    const remaining = remainingText(t.remaining_seconds);
+    controls.appendChild(el("span", "target-time", remaining === "expired" ? "expired" : remaining + " left"));
     const hasIP = !!(t.resolved_ips && t.resolved_ips.length);
     let rockerCls = "rocker " + (t.locked ? "is-locked" : "is-open");
     if (animate) rockerCls += t.locked ? " animate-lock" : " animate-unlock";

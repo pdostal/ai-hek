@@ -166,7 +166,12 @@ The embedded UI is served at `/` and uses no external assets. It includes:
 - An always-visible Activity log; Internet toggles are recorded as
   `Internet enabled` or `Internet disabled`.
 - Light/dark colours that follow the browser's `prefers-color-scheme`, and a
-  `🛡️` header mark also served as `/static/favicon.svg`.
+  `🛡️` header mark also served as `/static/favicon.svg`,
+  `/static/favicon-32x32.png` and the 180×180
+  `/static/apple-touch-icon.png` for iOS home-screen shortcuts.
+- A compact mobile layout below 600px: firewall/workload details are hidden so
+  the readiness status and Internet/Lock all buttons stay on one row, and each
+  target is one line with name, timeout and lock/unlock rocker.
 
 The page reflects live state; there is no separate save step. Unresolved
 target DNS only disables that target row and does not affect generic internet.
